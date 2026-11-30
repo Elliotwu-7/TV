@@ -389,6 +389,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
 
     private void onDetailObserved(Result result) {
         if (service() == null) return;
+        result = SensitiveContent.filterResult(result);
         if (!SensitiveContent.isSiteVisible(getSite()) || !SensitiveContent.isVodVisible(result.getVod())) {
             showEmpty();
             return;
@@ -403,7 +404,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
 
     private void onSearchObserved(Result result) {
         if (service() == null) return;
-        mVod.onSearchResult(result);
+        mVod.onSearchResult(SensitiveContent.filterResult(result));
     }
 
     @Override

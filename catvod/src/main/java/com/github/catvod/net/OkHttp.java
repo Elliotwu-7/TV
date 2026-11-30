@@ -180,7 +180,7 @@ public class OkHttp {
         return body.build();
     }
 
-    private static HttpUrl buildUrl(String url, ArrayMap<String, String> params) {
+    public static HttpUrl buildUrl(String url, ArrayMap<String, String> params) {
         HttpUrl.Builder builder = Objects.requireNonNull(HttpUrl.parse(url)).newBuilder();
         for (Map.Entry<String, String> entry : params.entrySet()) builder.addQueryParameter(entry.getKey(), entry.getValue());
         return builder.build();

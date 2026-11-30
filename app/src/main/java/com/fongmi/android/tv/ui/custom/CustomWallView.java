@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.TransitionDrawable;
 import android.net.Uri;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
@@ -12,6 +13,7 @@ import android.widget.FrameLayout;
 import androidx.activity.ComponentActivity;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.media3.common.MediaItem;
@@ -38,15 +40,27 @@ import pl.droidsonroids.gif.GifDrawable;
 
 public class CustomWallView extends FrameLayout implements DefaultLifecycleObserver {
 
-    private static final int[] WALL_PAPERS = {0, R.drawable.wallpaper_1, R.drawable.wallpaper_2, R.drawable.wallpaper_3, R.drawable.wallpaper_4};
-    private static final int[] WALL_COLORS = {0, 0xFF40C090, 0xFF4870E0, 0xFF48B0C0, 0xFF404040};
+    private static final int[] WALL_PAPERS = {0, R.drawable.wallpaper_1, R.drawable.wallpaper_2, R.drawable.wallpaper_3, R.drawable.wallpaper_4, R.drawable.wallpaper_5};
+    private static final int[] WALL_COLORS = {0, 0xFFD4A017, 0xFF4870E0, 0xFFD05830, 0xFF506070, 0xFF404858};
+    private static final long CAROUSEL_INTERVAL_MS = 6000L;
+    private static final int CAROUSEL_FADE_MS = 800;
     private static final int TYPE_RES = 0;
     private static final int TYPE_GIF = 1;
     private static final int TYPE_VIDEO = 2;
+    private static int sCarouselIndex = 0;
     private ViewWallBinding binding;
     private GifDrawable drawable;
     private PlayerView video;
     private ExoPlayer player;
+    private boolean carouselRunning;
+    private final Runnable carouselRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!carouselRunning || binding == null) return;
+            advanceCarousel();
+            postDelayed(this, CAROUSEL_INTERVAL_MS);
+        }
+    };
 
     public CustomWallView(@NonNull Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
@@ -61,9 +75,19 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
         refresh();
     }
 
+    @Override
+    protected void onDetachedFromWindow() {
+        stopCarousel();
+        super.onDetachedFromWindow();
+    }
+
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onConfigEvent(ConfigEvent event) {
-        if (event.type() == ConfigEvent.Type.WALL) refresh();
+        if (event.type() == ConfigEvent.Type.WALL) {
+            int wall = Setting.getWall();
+            if (wall >= 1 && wall < WALL_PAPERS.length) sCarouselIndex = wall;
+            refresh();
+        }
     }
 
     private void refresh() {
@@ -73,6 +97,7 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     }
 
     private void stop() {
+        stopCarousel();
         if (player != null && player.isPlaying()) {
             player.stop();
             player.clearMediaItems();
@@ -91,10 +116,50 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     private void load() {
         int wall = Setting.getWall();
         int type = Setting.getWallType();
-        if (isBuiltIn(wall, type)) loadRes(WALL_PAPERS[wall]);
-        else if (type == TYPE_VIDEO) loadVideo(FileUtil.getWall(wall));
-        else if (type == TYPE_GIF) loadGif(FileUtil.getWall(wall));
-        else loadImage();
+        if (isBuiltIn(wall, type)) {
+            if (sCarouselIndex < 1 || sCarouselIndex >= WALL_PAPERS.length) {
+                sCarouselIndex = (wall >= 1 && wall < WALL_PAPERS.length) ? wall : 1;
+            }
+            loadRes(WALL_PAPERS[sCarouselIndex]);
+            startCarousel();
+        } else if (type == TYPE_VIDEO) {
+            loadVideo(FileUtil.getWall(wall));
+        } else if (type == TYPE_GIF) {
+            loadGif(FileUtil.getWall(wall));
+        } else {
+            loadImage();
+        }
+    }
+
+    private void startCarousel() {
+        removeCallbacks(carouselRunnable);
+        carouselRunning = true;
+        postDelayed(carouselRunnable, CAROUSEL_INTERVAL_MS);
+    }
+
+    private void stopCarousel() {
+        carouselRunning = false;
+        removeCallbacks(carouselRunnable);
+    }
+
+    private void advanceCarousel() {
+        if (binding == null) return;
+        int nextIndex = sCarouselIndex + 1;
+        if (nextIndex >= WALL_PAPERS.length) nextIndex = 1;
+        sCarouselIndex = nextIndex;
+        Setting.putWall(sCarouselIndex);
+        Drawable nextDrawable = ContextCompat.getDrawable(getContext(), WALL_PAPERS[sCarouselIndex]);
+        Drawable currentDrawable = binding.image.getDrawable();
+        if (currentDrawable instanceof TransitionDrawable) {
+            currentDrawable = ((TransitionDrawable) currentDrawable).getDrawable(1);
+        }
+        if (currentDrawable != null && nextDrawable != null) {
+            TransitionDrawable transition = new TransitionDrawable(new Drawable[]{currentDrawable, nextDrawable});
+            binding.image.setImageDrawable(transition);
+            transition.startTransition(CAROUSEL_FADE_MS);
+        } else {
+            binding.image.setImageResource(WALL_PAPERS[sCarouselIndex]);
+        }
     }
 
     private void theme() {
@@ -165,7 +230,10 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     private int getWallColor() {
         int wall = Setting.getWall();
         int type = Setting.getWallType();
-        if (isBuiltIn(wall, type)) return WALL_COLORS[wall];
+        if (isBuiltIn(wall, type)) {
+            int idx = (wall >= 1 && wall < WALL_COLORS.length) ? wall : 1;
+            return WALL_COLORS[idx];
+        }
         File file = FileUtil.getWallCache();
         return file.exists() ? paletteColor(file) : WALL_COLORS[1];
     }
@@ -191,7 +259,7 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     }
 
     private boolean isBuiltIn(int wall, int type) {
-        return type == TYPE_RES && wall > 0 && wall < WALL_PAPERS.length;
+        return type == TYPE_RES;
     }
 
     @Override
@@ -202,6 +270,7 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     @Override
     public void onResume(@NonNull LifecycleOwner owner) {
         if (drawable != null) drawable.start();
+        if (isBuiltIn(Setting.getWall(), Setting.getWallType())) startCarousel();
         if (!hasVideo()) return;
         video.setPlayer(player);
         player.play();
@@ -209,6 +278,7 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
 
     @Override
     public void onPause(@NonNull LifecycleOwner owner) {
+        stopCarousel();
         if (drawable != null) drawable.pause();
         if (!hasVideo()) return;
         video.setPlayer(null);
@@ -217,6 +287,7 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
 
     @Override
     public void onDestroy(@NonNull LifecycleOwner owner) {
+        stopCarousel();
         EventBus.getDefault().unregister(this);
         if (drawable != null) drawable.recycle();
         if (video != null) removeView(video);

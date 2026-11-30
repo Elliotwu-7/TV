@@ -1,7 +1,10 @@
 package com.fongmi.android.tv.player.exo;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.view.Surface;
 
 import androidx.annotation.NonNull;
 import androidx.media3.common.AudioAttributes;
@@ -9,16 +12,23 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.RenderersFactory;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.trackselection.TrackSelector;
 import androidx.media3.exoplayer.util.EventLogger;
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
+import androidx.media3.exoplayer.video.PlaceholderSurface;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
@@ -26,11 +36,23 @@ import com.fongmi.android.tv.player.engine.PlayerEngine;
 import com.fongmi.android.tv.player.track.LangUtil;
 import com.fongmi.android.tv.setting.PlayerSetting;
 
+import java.io.File;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 public class ExoUtil {
+
+    private static final boolean NO_SYSTEM_DMA_HEAP = !new File("/dev/dma_heap/system").exists() && !new File("/dev/ion").exists();
+
+    static {
+        try {
+            FfmpegLibrary.setLibraries("avutil", "swresample", "avcodec", "ffmpegJNI");
+        } catch (Throwable ignored) {
+        }
+    }
 
     public static ExoPlayer buildPlayer(int decode, Player.Listener listener) {
         ExoPlayer player = new ExoPlayer.Builder(App.get()).setTrackSelector(buildTrackSelector()).setRenderersFactory(buildPlaybackRenderersFactory(decode)).setMediaSourceFactory(buildMediaSourceFactory()).build();
@@ -79,12 +101,57 @@ public class ExoUtil {
 
     private static RenderersFactory buildRenderersFactory(int renderMode, boolean audioPrefer, boolean videoPrefer) {
         DefaultRenderersFactory factory = new DefaultRenderersFactory(App.get()) {
+            {
+                if ("E371".equals(Build.MODEL) || NO_SYSTEM_DMA_HEAP) {
+                    forceDisableMediaCodecAsynchronousQueueing();
+                }
+            }
+
+            @Override
+            protected void buildVideoRenderers(@NonNull Context context, int extensionRendererMode, @NonNull MediaCodecSelector mediaCodecSelector, boolean enableDecoderFallback, @NonNull Handler eventHandler, @NonNull VideoRendererEventListener eventListener, long allowedVideoJoiningTimeMs, @NonNull ArrayList<Renderer> out) {
+                super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out);
+                for (int i = 0; i < out.size(); i++) {
+                    if (out.get(i) instanceof MediaCodecVideoRenderer) {
+                        out.set(i, new MediaCodecVideoRenderer(context, getCodecAdapterFactory(), mediaCodecSelector, allowedVideoJoiningTimeMs, enableDecoderFallback, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY) {
+                            @Override
+                            protected boolean codecNeedsSetOutputSurfaceWorkaround(@NonNull String name) {
+                                return name.startsWith("OMX.mesa.") || super.codecNeedsSetOutputSurfaceWorkaround(name);
+                            }
+
+                            @Override
+                            protected boolean shouldInitCodec(@NonNull MediaCodecInfo codecInfo) {
+                                if (!super.shouldInitCodec(codecInfo)) return false;
+                                if (!codecInfo.name.startsWith("OMX.mesa.")) return true;
+                                Surface surface = getSurface();
+                                return surface != null && surface.isValid() && !(surface instanceof PlaceholderSurface);
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+
             @Override
             protected AudioSink buildAudioSink(@NonNull Context context, boolean enableFloatOutput, boolean enableAudioOutputPlaybackParams) {
                 return ExoUtil.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams);
             }
         };
-        return factory.setEnableDecoderFallback(true).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
+        if (NO_SYSTEM_DMA_HEAP) factory.setMediaCodecSelector(buildMediaCodecSelector());
+        return factory.setEnableDecoderFallback(true).setExtensionRendererMode(renderMode);
+    }
+
+    private static MediaCodecSelector buildMediaCodecSelector() {
+        return (mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+            List<MediaCodecInfo> base = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+            if (!MimeTypes.isVideo(mimeType)) return base;
+            List<MediaCodecInfo> filtered = new ArrayList<>();
+            for (MediaCodecInfo info : base) {
+                if (!info.name.startsWith("c2.android.") && !info.name.startsWith("OMX.google.")) {
+                    filtered.add(info);
+                }
+            }
+            return filtered;
+        };
     }
 
     private static AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioOutputPlaybackParams) {

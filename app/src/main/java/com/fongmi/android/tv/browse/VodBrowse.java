@@ -159,8 +159,8 @@ class VodBrowse {
         if (existing != null) return resolveWithHistory(historyKey, existing);
         VodConfig.get().ensureLoaded();
         if (!SensitiveContent.isSiteVisible(VodConfig.get().getSite(search.siteKey))) return null;
-        Vod vod = SiteApi.detailContent(search.siteKey, search.vodId).getVod();
-        if (!SensitiveContent.isVodVisible(vod) || TextUtils.isEmpty(vod.getId()) || vod.getFlags().isEmpty()) return null;
+        Vod vod = SensitiveContent.filterVod(SiteApi.detailContent(search.siteKey, search.vodId).getVod());
+        if (vod == null || TextUtils.isEmpty(vod.getId()) || vod.getFlags().isEmpty()) return null;
         vodCache.put(historyKey, vod);
         History history = createHistory(historyKey, vod);
         Flag resumeFlag = findFlag(vod, history.getVodFlag());
@@ -324,8 +324,8 @@ class VodBrowse {
     private static Vod fetchDetail(@NonNull History history) throws Exception {
         VodConfig.get().ensureLoaded();
         if (!SensitiveContent.isSiteVisible(VodConfig.get().getSite(history.getSiteKey()))) return null;
-        Vod vod = SiteApi.detailContent(history.getSiteKey(), history.getVodId()).getVod();
-        return !SensitiveContent.isVodVisible(vod) || TextUtils.isEmpty(vod.getId()) ? null : vod;
+        Vod vod = SensitiveContent.filterVod(SiteApi.detailContent(history.getSiteKey(), history.getVodId()).getVod());
+        return vod == null || TextUtils.isEmpty(vod.getId()) ? null : vod;
     }
 
     @Nullable

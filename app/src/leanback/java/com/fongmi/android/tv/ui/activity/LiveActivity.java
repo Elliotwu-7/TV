@@ -68,6 +68,7 @@ import com.fongmi.android.tv.utils.Clock;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.fongmi.android.tv.utils.Traffic;
 
 import org.greenrobot.eventbus.Subscribe;
@@ -292,14 +293,14 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
 
     private void setGroup(Live live) {
         List<Group> items = new ArrayList<>();
-        for (Group group : live.getGroups()) (group.isHidden() ? mHides : items).add(group);
+        for (Group group : SensitiveContent.filterGroups(live.getGroups())) (group.isHidden() ? mHides : items).add(group);
         mGroupAdapter.addAll(items);
         setPosition(LiveConfig.get().findKeepPosition(items));
     }
 
     private void setWidth(Live live) {
         int padding = ResUtil.dp2px(52);
-        if (live.getWidth() == 0) for (Group item : live.getGroups()) live.setWidth(Math.max(live.getWidth(), ResUtil.getTextWidth(item.getName(), 16)));
+        if (live.getWidth() == 0) for (Group item : SensitiveContent.filterGroups(live.getGroups())) live.setWidth(Math.max(live.getWidth(), ResUtil.getTextWidth(item.getName(), 16)));
         int width = live.getWidth() == 0 ? 0 : Math.min(live.getWidth() + padding, ResUtil.getScreenWidth() / 4);
         setWidth(mBinding.group, width);
     }
@@ -714,6 +715,7 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
 
     private void setEpg(Epg epg) {
         if (mChannel == null || !mChannel.getTvgId().equals(epg.getKey())) return;
+        epg = SensitiveContent.filterEpg(epg);
         EpgData data = epg.getEpgData();
         boolean hasTitle = !data.getTitle().isEmpty();
         mEpgDataAdapter.addAll(epg.getList());
@@ -794,14 +796,16 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
     @Override
     public boolean fallbackToNextLiveSource(Channel channel) {
         LiveConfig config = LiveConfig.get();
-        List<Live> lives = config.getLives();
+        List<Live> lives = SensitiveContent.filterLives(config.getLives());
         if (channel == null || lives.size() <= 1) return false;
         Live current = config.getHome();
         mFailedLiveSources.add(current.getName());
         config.setKeep(channel);
+        boolean canKeep = channel.getGroup() != null && !channel.getGroup().isHidden()
+                && SensitiveContent.isGroupVisible(channel.getGroup()) && SensitiveContent.isChannelVisible(channel);
         for (Live item : lives) {
             if (item.getName().equals(current.getName()) || mFailedLiveSources.contains(item.getName())) continue;
-            item.keep(channel).save();
+            if (canKeep) item.keep(channel).save();
             setLive(item, true);
             return true;
         }

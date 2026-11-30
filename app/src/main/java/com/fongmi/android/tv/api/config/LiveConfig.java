@@ -17,6 +17,7 @@ import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.impl.Callback;
 import com.fongmi.android.tv.setting.LiveSetting;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.bean.Header;
 import com.github.catvod.bean.Proxy;
@@ -58,11 +59,11 @@ public class LiveConfig extends BaseConfig {
     }
 
     public static int getHomeIndex() {
-        return get().getLives().indexOf(get().getHome());
+        return Math.max(0, SensitiveContent.filterLives(get().getLives()).indexOf(get().getHome()));
     }
 
     public static boolean isOnly() {
-        return get().getLives().size() == 1;
+        return SensitiveContent.filterLives(get().getLives()).size() == 1;
     }
 
     public static boolean isEmpty() {
@@ -195,17 +196,22 @@ public class LiveConfig extends BaseConfig {
         setLives(Json.safeListElement(object, "lives").stream().map(e -> Live.objectFrom(e, spider)).distinct().collect(Collectors.toCollection(ArrayList::new)));
         Map<String, Live> items = Live.findAll().stream().collect(Collectors.toMap(Live::getName, Function.identity()));
         getLives().forEach(live -> live.sync(items.get(live.getName())));
-        setHome(config, getLives().isEmpty() ? new Live() : getLives().stream().filter(item -> item.getName().equals(config.getHome())).findFirst().orElse(getLives().get(0)), false);
+        List<Live> available = SensitiveContent.filterLives(getLives());
+        setHome(config, available.isEmpty() ? new Live() : available.stream().filter(item -> item.getName().equals(config.getHome())).findFirst().orElse(available.get(0)), false);
     }
 
     public void setKeep(Channel channel) {
-        if (home != null && !channel.getGroup().isHidden()) home.keep(channel).save();
+        if (home != null && channel != null && channel.getGroup() != null && !channel.getGroup().isHidden()
+                && SensitiveContent.isGroupVisible(channel.getGroup()) && SensitiveContent.isChannelVisible(channel)) {
+            home.keep(channel).save();
+        }
     }
 
     public void applyKeepsToGroups(List<Group> items) {
         Set<String> key = Keep.getLive().stream().map(Keep::getKey).collect(Collectors.toSet());
-        items.stream().filter(group -> !group.isKeep())
+        items.stream().filter(group -> !group.isKeep() && SensitiveContent.isGroupVisible(group))
                 .flatMap(group -> group.getChannel().stream())
+                .filter(SensitiveContent::isChannelVisible)
                 .filter(channel -> key.contains(channel.getName()))
                 .forEach(channel -> items.get(0).add(channel));
     }

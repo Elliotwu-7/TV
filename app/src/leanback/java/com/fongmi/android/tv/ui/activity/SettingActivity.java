@@ -3,8 +3,13 @@ package com.fongmi.android.tv.ui.activity;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.BuildConfig;
@@ -17,6 +22,7 @@ import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.databinding.ActivitySettingBinding;
+import com.fongmi.android.tv.databinding.DialogPassBinding;
 import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
@@ -37,8 +43,10 @@ import com.fongmi.android.tv.utils.FileUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PermissionUtil;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.github.catvod.bean.Doh;
 import com.github.catvod.net.OkHttp;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
@@ -48,8 +56,13 @@ import java.util.List;
 
 public class SettingActivity extends BaseActivity implements ConfigListener, SiteListener, LiveListener, DohDialog.Listener {
 
+    private static final int VERSION_CLICK_THRESHOLD = 5;
+    private static final long VERSION_CLICK_INTERVAL_MS = 1200L;
+
     private ActivitySettingBinding mBinding;
     private String[] size;
+    private int versionClickCount;
+    private long versionClickTime;
 
     public static void start(Activity activity) {
         activity.startActivity(new Intent(activity, SettingActivity.class));
@@ -229,11 +242,53 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
     }
 
     private void onVersion(View view) {
-        Updater.create().force().start(this);
+        long now = SystemClock.elapsedRealtime();
+        if (now - versionClickTime > VERSION_CLICK_INTERVAL_MS) versionClickCount = 0;
+        versionClickTime = now;
+        if (++versionClickCount >= VERSION_CLICK_THRESHOLD) {
+            versionClickCount = 0;
+            showSensitiveDialog();
+            return;
+        }
+        if (versionClickCount == 1) Updater.create().force().start(this);
+    }
+
+    private void showSensitiveDialog() {
+        DialogPassBinding binding = DialogPassBinding.inflate(getLayoutInflater());
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.z10_sensitive_title)
+                .setView(binding.getRoot())
+                .setNegativeButton(R.string.dialog_negative, null)
+                .setPositiveButton(R.string.dialog_positive, null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+                String password = binding.pass.getText().toString();
+                if (!SensitiveContent.isPassword(password)) {
+                    binding.pass.setError(getString(R.string.z10_sensitive_invalid));
+                    return;
+                }
+                if (!VodConfig.get().openSensitive(password)) {
+                    Notify.show(R.string.z10_sensitive_unavailable);
+                    return;
+                }
+                mBinding.vodUrl.setText(VodConfig.getDesc());
+                mBinding.liveUrl.setText(LiveConfig.getDesc());
+                dialog.dismiss();
+                finish();
+            });
+            binding.pass.setOnEditorActionListener((TextView textView, int actionId, KeyEvent event) -> {
+                if (actionId != EditorInfo.IME_ACTION_DONE) return false;
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                return true;
+            });
+            binding.pass.requestFocus();
+        });
+        dialog.show();
     }
 
     private void setWallDefault(View view) {
-        Setting.putWall(Setting.getWall() == 4 ? 1 : Setting.getWall() + 1);
+        Setting.putWall(Setting.getWall() >= 5 ? 1 : Setting.getWall() + 1);
         Setting.putWallType(0);
         ConfigEvent.wall();
     }

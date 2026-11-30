@@ -1,12 +1,15 @@
 package com.fongmi.android.tv.ui.fragment;
 
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.BuildConfig;
@@ -21,6 +24,7 @@ import com.fongmi.android.tv.api.config.WallConfig;
 import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.bean.Site;
+import com.fongmi.android.tv.databinding.DialogPassBinding;
 import com.fongmi.android.tv.databinding.FragmentSettingBinding;
 import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.event.ConfigEvent;
@@ -43,6 +47,7 @@ import com.fongmi.android.tv.utils.FileUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PermissionUtil;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.github.catvod.bean.Doh;
 import com.github.catvod.net.OkHttp;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -56,8 +61,13 @@ import java.util.List;
 
 public class SettingFragment extends BaseFragment implements ConfigListener, SiteListener, LiveListener, ThemeDialog.Listener {
 
+    private static final int VERSION_CLICK_THRESHOLD = 5;
+    private static final long VERSION_CLICK_INTERVAL_MS = 1200L;
+
     private FragmentSettingBinding mBinding;
     private String[] size;
+    private int versionClickCount;
+    private long versionClickTime;
 
     public static SettingFragment newInstance() {
         return new SettingFragment();
@@ -91,6 +101,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     @Override
     protected void initView() {
         EventBus.getDefault().register(this);
+        mBinding.z10SubUrl.setText(PortalSources.subscriptionSummary());
         mBinding.vodUrl.setText(VodConfig.getDesc());
         mBinding.liveUrl.setText(LiveConfig.getDesc());
         mBinding.wallUrl.setText(WallConfig.getDesc());
@@ -117,6 +128,8 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     @Override
     protected void initEvent() {
+        mBinding.z10Sub.setOnClickListener(this::onSubscription);
+        mBinding.z10SubRefresh.setOnClickListener(this::onSubscriptionRefresh);
         mBinding.vod.setOnClickListener(this::onVod);
         mBinding.doh.setOnClickListener(this::setDoh);
         mBinding.live.setOnClickListener(this::onLive);
@@ -233,6 +246,65 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         RefreshEvent.theme();
     }
 
+    private void onSubscription(View view) {
+        android.widget.EditText input = new android.widget.EditText(requireActivity());
+        input.setSingleLine(true);
+        input.setHint(R.string.z10_subscription_hint);
+        input.setText(PortalSources.getSubscriptionUrl());
+        input.setSelection(input.getText().length());
+        int pad = ResUtil.dp2px(20);
+        android.widget.FrameLayout container = new android.widget.FrameLayout(requireActivity());
+        container.setPadding(pad, ResUtil.dp2px(12), pad, 0);
+        container.addView(input);
+
+        new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.z10_subscription_title)
+                .setView(container)
+                .setNegativeButton(R.string.dialog_negative, null)
+                .setNeutralButton(R.string.z10_subscription_clear, (dialog, which) -> {
+                    PortalSources.setSubscriptionUrl("");
+                    Config vod = Config.find(PortalSources.HOME, "Z10 BOX · 默认点播", 0);
+                    vod.json("").setHome("360资源");
+                    vod.update();
+                    Config.find(PortalSources.LIVE_HOME, "Z10 BOX · 默认直播", 1).update();
+                    mBinding.z10SubUrl.setText(PortalSources.subscriptionSummary());
+                    initConfig();
+                    Notify.show(R.string.z10_subscription_cleared);
+                })
+                .setPositiveButton(R.string.z10_subscription_save_sync, (dialog, which) -> {
+                    PortalSources.setSubscriptionUrl(input.getText().toString());
+                    mBinding.z10SubUrl.setText(PortalSources.subscriptionSummary());
+                    onSubscriptionRefresh(view);
+                })
+                .show();
+    }
+
+    private void onSubscriptionRefresh(View view) {
+        Notify.progress(requireActivity());
+        Task.execute(() -> {
+            try {
+                PortalSources.SubscriptionSyncResult result = PortalSources.syncSubscriptionNow();
+                App.post(() -> {
+                    Notify.dismiss();
+                    if (!isAdded()) return;
+                    mBinding.z10SubUrl.setText(PortalSources.subscriptionSummary());
+                    VodConfig.load(Config.find(PortalSources.HOME, "Z10 BOX · 默认点播", 0), getCallback());
+                    LiveConfig.load(Config.find(PortalSources.LIVE_HOME, "Z10 BOX · 默认直播", 1), new Callback());
+                    if (result.version() > 0) {
+                        Notify.show(getString(R.string.z10_subscription_synced, result.version(), result.vodCount(), result.liveCount()));
+                    } else {
+                        Notify.show(getString(R.string.z10_sources_updated, result.vodCount(), result.liveCount()));
+                    }
+                });
+            } catch (Exception e) {
+                App.post(() -> {
+                    Notify.dismiss();
+                    Notify.show(e.getMessage());
+                });
+            }
+        });
+    }
+
     private void onVod(View view) {
         ConfigDialog.create().vod().show(this);
     }
@@ -289,11 +361,53 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     }
 
     private void onVersion(View view) {
-        Updater.create().force().start(requireActivity());
+        long now = SystemClock.elapsedRealtime();
+        if (now - versionClickTime > VERSION_CLICK_INTERVAL_MS) versionClickCount = 0;
+        versionClickTime = now;
+        if (++versionClickCount >= VERSION_CLICK_THRESHOLD) {
+            versionClickCount = 0;
+            showSensitiveDialog();
+            return;
+        }
+        if (versionClickCount == 1) Updater.create().force().start(requireActivity());
+    }
+
+    private void showSensitiveDialog() {
+        DialogPassBinding binding = DialogPassBinding.inflate(getLayoutInflater());
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.z10_sensitive_title)
+                .setView(binding.getRoot())
+                .setNegativeButton(R.string.dialog_negative, null)
+                .setPositiveButton(R.string.dialog_positive, null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+                String password = binding.pass.getText().toString();
+                if (!SensitiveContent.isPassword(password)) {
+                    binding.pass.setError(getString(R.string.z10_sensitive_invalid));
+                    return;
+                }
+                if (!VodConfig.get().openSensitive(password)) {
+                    Notify.show(R.string.z10_sensitive_unavailable);
+                    return;
+                }
+                mBinding.vodUrl.setText(VodConfig.getDesc());
+                mBinding.liveUrl.setText(LiveConfig.getDesc());
+                dialog.dismiss();
+                getRoot().change(0);
+            });
+            binding.pass.setOnEditorActionListener((textView, actionId, event) -> {
+                if (actionId != EditorInfo.IME_ACTION_DONE) return false;
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                return true;
+            });
+            binding.pass.requestFocus();
+        });
+        dialog.show();
     }
 
     private void setWallDefault(View view) {
-        Setting.putWall(Setting.getWall() == 4 ? 1 : Setting.getWall() + 1);
+        Setting.putWall(Setting.getWall() >= 5 ? 1 : Setting.getWall() + 1);
         Setting.putWallType(0);
         ConfigEvent.wall();
     }

@@ -7,8 +7,10 @@
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="@dimen/z10_toolbar_height"
+        app:navigationIcon="@drawable/ic_control_back"
         app:navigationIconTint="@android:color/white"
         app:title="@string/player_decode_setting"
         app:titleTextAppearance="@style/ToolbarTextAppearance" />

@@ -332,6 +332,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.name.setOnLongClickListener(view -> onChange());
         mBinding.content.setOnLongClickListener(view -> onCopy());
         mBinding.control.back.setOnClickListener(view -> onBack());
+        mBinding.quickBack.setOnClickListener(view -> onBack());
+        mBinding.quickFullscreen.setOnClickListener(view -> onFullscreen());
+        mBinding.control.fullscreen.setOnClickListener(view -> onFullscreen());
         mBinding.control.cast.setOnClickListener(view -> onCast());
         mBinding.control.info.setOnClickListener(view -> onInfo());
         mBinding.control.keep.setOnClickListener(view -> onKeep());
@@ -430,6 +433,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void onDetailObserved(Result result) {
         if (service() == null) return;
+        result = SensitiveContent.filterResult(result);
         if (!SensitiveContent.isSiteVisible(getSite()) || !SensitiveContent.isVodVisible(result.getVod())) {
             showEmpty();
             return;
@@ -444,7 +448,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void onSearchObserved(Result result) {
         if (service() == null) return;
-        mVod.onSearchResult(result);
+        mVod.onSearchResult(SensitiveContent.filterResult(result));
     }
 
     @Override
@@ -850,6 +854,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         else finish();
     }
 
+    private void onFullscreen() {
+        if (isFullscreen()) exitFullscreen();
+        else enterFullscreen();
+    }
+
     private void onCast() {
         CastDialog.create().history(mHistory).video(new CastVideo(mBinding.name.getText().toString(), player().getUrl(), player().getPosition(), player().getHeaders())).fm(true).show(this);
     }
@@ -1051,6 +1060,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.video.setLayoutParams(new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
         setRequestedOrientation(PlaybackOrientation.getEnterFullscreenOrientation(player().isPortrait()));
         mBinding.control.title.setVisibility(View.VISIBLE);
+        checkFullscreenImg();
         setRotate(player().isPortrait());
         mKeyDown.resetScale();
         App.post(mR3, 2000);
@@ -1065,6 +1075,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.episode.postDelayed(() -> mBinding.episode.scrollToPosition(mEpisodeAdapter.getPosition()), 100);
         mBinding.control.title.setVisibility(View.INVISIBLE);
         mBinding.video.setLayoutParams(mFrameParams);
+        checkFullscreenImg();
         mKeyDown.resetScale();
         App.post(mR3, 2000);
         setRotate(false);
@@ -1126,15 +1137,29 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.cast.setVisibility(player().isEmpty() ? View.GONE : View.VISIBLE);
         mBinding.control.center.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.bottom.setVisibility(isLock() ? View.GONE : View.VISIBLE);
+        mBinding.control.fullscreen.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.back.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.top.setVisibility(isLock() ? View.GONE : View.VISIBLE);
+        mBinding.quickFullscreen.setVisibility(View.GONE);
+        mBinding.quickBack.setVisibility(View.GONE);
+        checkFullscreenImg();
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
         setR1Callback();
     }
 
     private void hideControl() {
         mBinding.control.getRoot().setVisibility(View.GONE);
+        boolean showQuick = !isLock() && !isInPictureInPictureMode();
+        mBinding.quickFullscreen.setVisibility(showQuick ? View.VISIBLE : View.GONE);
+        mBinding.quickBack.setVisibility(showQuick ? View.VISIBLE : View.GONE);
+        checkFullscreenImg();
         App.removeCallbacks(mR1);
+    }
+
+    private void checkFullscreenImg() {
+        int resId = isFullscreen() ? androidx.media3.ui.R.drawable.exo_ic_fullscreen_exit : androidx.media3.ui.R.drawable.exo_ic_fullscreen_enter;
+        mBinding.control.fullscreen.setImageResource(resId);
+        mBinding.quickFullscreen.setImageResource(resId);
     }
 
     private void hideSheet() {

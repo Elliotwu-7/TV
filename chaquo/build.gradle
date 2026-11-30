@@ -13,7 +13,8 @@ android {
         targetSdk libs.versions.targetSdk.get().toInteger()
         python {
             version = "3.10"
-            buildPython providers.gradleProperty('z10BuildPython').getOrElse('python3.10')
+            def homebrewPy = file('/opt/homebrew/bin/python3.10')
+            buildPython providers.gradleProperty('z10BuildPython').getOrElse(homebrewPy.exists() ? homebrewPy.absolutePath : 'python3.10')
             pip {
                 install("-r", "requirements.txt")
             }

@@ -13,6 +13,7 @@ import com.fongmi.android.tv.bean.Group;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.google.common.collect.ImmutableList;
 
 import java.util.List;
@@ -37,13 +38,13 @@ class LiveBrowse {
 
     @NonNull
     static ImmutableList<MediaItem> getGroups() {
-        return liveHome().getGroups().stream().map(group -> BrowseTree.folder(LIVE_GROUP + group.getName(), group.getName())).collect(ImmutableList.toImmutableList());
+        return SensitiveContent.filterGroups(liveHome().getGroups(), false).stream().map(group -> BrowseTree.folder(LIVE_GROUP + group.getName(), group.getName())).collect(ImmutableList.toImmutableList());
     }
 
     @NonNull
     static ImmutableList<MediaItem> getChannels(@NonNull String parentId) {
         String groupName = parentId.substring(LIVE_GROUP.length());
-        Group group = liveHome().getGroups().stream().filter(item -> item.getName().equals(groupName)).findFirst().orElse(null);
+        Group group = SensitiveContent.filterGroups(liveHome().getGroups(), false).stream().filter(item -> item.getName().equals(groupName)).findFirst().orElse(null);
         if (group == null) {
             liveCountMap.put(groupName, 0);
             return ImmutableList.of();
@@ -65,9 +66,12 @@ class LiveBrowse {
 
     @Nullable
     static MediaItem getItem(@NonNull String mediaId) {
-        if (mediaId.startsWith(LIVE_GROUP)) return BrowseTree.folder(mediaId, mediaId.substring(LIVE_GROUP.length()));
+        if (mediaId.startsWith(LIVE_GROUP)) {
+            String groupName = mediaId.substring(LIVE_GROUP.length());
+            return SensitiveContent.isUnlocked() || !SensitiveContent.isSensitiveText(groupName) ? BrowseTree.folder(mediaId, groupName) : null;
+        }
         LiveEntry entry = livePosMap.get(mediaId);
-        if (entry == null) return null;
+        if (entry == null || !SensitiveContent.isChannelVisible(entry.channel())) return null;
         Channel channel = entry.channel();
         return BrowseTree.playable(mediaId, channel.getNumber() + " " + channel.getShow(), null, channel.getLogo());
     }
@@ -115,7 +119,7 @@ class LiveBrowse {
 
     @Nullable
     private static MediaItem resolveChannel(@Nullable Channel channel, @NonNull String mediaId) throws Exception {
-        if (channel == null || TextUtils.isEmpty(channel.getCurrent())) return null;
+        if (channel == null || !SensitiveContent.isChannelVisible(channel) || TextUtils.isEmpty(channel.getCurrent())) return null;
         Result result = LiveApi.getUrl(channel);
         if (TextUtils.isEmpty(result.getRealUrl())) return null;
         BrowseTree.putBrowseResult(mediaId, result);

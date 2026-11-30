@@ -88,6 +88,10 @@ public class Flag implements Parcelable, Diffable<Flag> {
         return episodes;
     }
 
+    public void setEpisodes(List<Episode> episodes) {
+        this.episodes = new ArrayList<>(episodes == null ? List.of() : episodes);
+    }
+
     public void setEpisodes(String url) {
         String[] urls = url.contains("#") ? url.split("#") : new String[]{url};
         for (int i = 0; i < urls.length; i++) {

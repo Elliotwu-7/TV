@@ -47,6 +47,29 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/quickBack"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/selector_icon_control"
+            android:contentDescription="@string/control_back"
+            android:scaleType="center"
+            android:src="@drawable/ic_control_back" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/quickFullscreen"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="8dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/selector_icon_control"
+            android:scaleType="center"
+            android:src="@drawable/exo_ic_fullscreen_enter" />
+
     </FrameLayout>
 
     <View

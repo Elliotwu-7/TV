@@ -1,12 +1,14 @@
 package com.fongmi.android.tv.api;
 
 import android.text.TextUtils;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.collection.ArrayMap;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.api.config.PortalSources;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Class;
 import com.fongmi.android.tv.bean.Result;
@@ -15,6 +17,7 @@ import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.player.extractor.Source;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.fongmi.android.tv.utils.Sniffer;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.Spider;
@@ -39,15 +42,30 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
+import okhttp3.Headers;
+import okhttp3.Request;
 import okhttp3.Response;
 
 public class SiteApi {
 
     public static final String PUSH = "push_agent";
+    private static final String TAG = "Z10SiteApi";
     private static final long HOME_CACHE_TTL = TimeUnit.MINUTES.toMillis(10);
+    private static final long HOME_REFRESH_TIMEOUT_MS = 8000L;
+    private static final long HOME_FAILOVER_TIMEOUT_MS = 6000L;
     private static final Map<String, String> HOME_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Long> HOME_LOADED = new ConcurrentHashMap<>();
     private static final Set<String> HOME_REFRESHING = ConcurrentHashMap.newKeySet();
+    private static final Set<String> HOME_FAILOVER_TRIED = ConcurrentHashMap.newKeySet();
+
+    public static void clearHomeCache() {
+        HOME_CACHE.clear();
+        HOME_LOADED.clear();
+        HOME_FAILOVER_TRIED.clear();
+        File dir = Path.cache();
+        File[] files = dir.listFiles((d, name) -> name.startsWith("z10-home-") && name.endsWith(".json"));
+        if (files != null) for (File file : files) file.delete();
+    }
 
     public static String call(@NonNull Site site, @NonNull ArrayMap<String, String> params) throws IOException {
         if (!site.getExt().isEmpty()) params.put("extend", site.getExt());
@@ -75,12 +93,22 @@ public class SiteApi {
             refreshHomeInBackground(site, cacheKey);
             return cached;
         }
-        Result result = fetchHomeContent(site);
-        saveHomeCache(cacheKey, result);
-        return result;
+        try {
+            Result result = fetchHomeContent(site, 0L);
+            if (result.getTypes().isEmpty() && result.getList().isEmpty()) {
+                Result fallback = failoverHome(site);
+                if (fallback != null) return fallback;
+            }
+            saveHomeCache(cacheKey, result);
+            return result;
+        } catch (Exception e) {
+            Result fallback = failoverHome(site);
+            if (fallback != null) return fallback;
+            throw e;
+        }
     }
 
-    private static Result fetchHomeContent(@NonNull Site site) throws Exception {
+    private static Result fetchHomeContent(@NonNull Site site, long timeoutMs) throws Exception {
         if (isSpider(site)) {
             Spider spider = site.recent().spider();
             boolean crash = Prefers.getBoolean("crash");
@@ -103,11 +131,15 @@ public class SiteApi {
             setTypes(site, result);
             return result;
         } else {
-            try (Response response = OkHttp.newCall(site.getApi(), site.getHeader()).execute()) {
+            Call call = timeoutMs > 0
+                    ? OkHttp.client(timeoutMs).newCall(new Request.Builder().url(site.getApi()).headers(Headers.of(site.getHeader())).build())
+                    : OkHttp.newCall(site.getApi(), site.getHeader());
+            try (Response response = call.execute()) {
+                if (!response.isSuccessful() || response.body() == null) throw new IOException("HTTP " + response.code());
                 String homeContent = response.body().string();
                 SpiderDebug.log("home", homeContent);
                 Result result = Result.fromType(site.getType(), homeContent);
-                fetchPic(site, result);
+                fetchPic(site, result, timeoutMs);
                 setTypes(site, result);
                 return result;
             }
@@ -132,15 +164,24 @@ public class SiteApi {
     }
 
     private static Result readBundledHome(@NonNull Site site) {
-        if (!site.getApi().contains("aigua1.php")) return null;
-        try (java.io.InputStream stream = App.get().getAssets().open("z10/home-aigua.json")) {
+        String asset = bundledHomeAsset(site);
+        if (asset == null) return null;
+        try (java.io.InputStream stream = App.get().getAssets().open(asset)) {
             Result result = parseHomeCache(homeCacheKey(site), Path.read(stream));
             if (result != null) {
+                setTypes(site, result);
                 HOME_LOADED.put(homeCacheKey(site), 0L);
                 return result;
             }
         } catch (Exception ignored) {
         }
+        return null;
+    }
+
+    private static String bundledHomeAsset(@NonNull Site site) {
+        String api = site.getApi();
+        if (api.contains("360zy.com")) return "z10/home-360.json";
+        if (api.contains("aigua1.php")) return "z10/home-aigua.json";
         return null;
     }
 
@@ -163,15 +204,48 @@ public class SiteApi {
         if (!HOME_REFRESHING.add(key)) return;
         Task.submit(() -> {
             try {
-                Result result = fetchHomeContent(site);
-                if (result.getTypes().isEmpty() && result.getList().isEmpty()) return;
+                long timeoutMs = site.getType() <= 2 && PortalSources.isHome(VodConfig.getUrl()) ? HOME_REFRESH_TIMEOUT_MS : 0L;
+                Result result = fetchHomeContent(site, timeoutMs);
+                if (result.getTypes().isEmpty() && result.getList().isEmpty()) {
+                    failoverHome(site);
+                    return;
+                }
                 saveHomeCache(key, result);
                 App.post(RefreshEvent::home);
-            } catch (Throwable ignored) {
+            } catch (Throwable e) {
+                Log.w(TAG, "Background home refresh failed for " + site.getKey(), e);
+                failoverHome(site);
             } finally {
                 HOME_REFRESHING.remove(key);
             }
         });
+    }
+
+    private static boolean canAutoFailover(@NonNull Site site) {
+        return PortalSources.isHome(VodConfig.getUrl())
+                && site.equals(VodConfig.get().getHome())
+                && !site.getKey().isEmpty()
+                && HOME_FAILOVER_TRIED.add(site.getKey());
+    }
+
+    private static Result failoverHome(@NonNull Site failed) {
+        if (!canAutoFailover(failed)) return null;
+        for (Site candidate : VodConfig.get().getSites()) {
+            if (candidate == null || candidate.equals(failed) || candidate.getType() != 1 || !SensitiveContent.isSiteVisible(candidate)) continue;
+            try {
+                Result result = fetchHomeContent(candidate, HOME_FAILOVER_TIMEOUT_MS);
+                if (result.getTypes().isEmpty() && result.getList().isEmpty()) continue;
+                saveHomeCache(homeCacheKey(candidate), result);
+                Log.w(TAG, "Auto-failover home site from " + failed.getKey() + " to " + candidate.getKey());
+                App.post(() -> {
+                    if (failed.equals(VodConfig.get().getHome())) VodConfig.get().setHome(candidate);
+                });
+                return result;
+            } catch (Throwable e) {
+                Log.w(TAG, "Failover candidate failed: " + candidate.getKey(), e);
+            }
+        }
+        return null;
     }
 
     private static void saveHomeCache(String key, @NonNull Result result) {
@@ -315,15 +389,27 @@ public class SiteApi {
 
     @NonNull
     public static Result fetchPic(@NonNull Site site, @NonNull Result result) throws Exception {
+        return fetchPic(site, result, 0L);
+    }
+
+    @NonNull
+    public static Result fetchPic(@NonNull Site site, @NonNull Result result, long timeoutMs) throws Exception {
         if (site.getType() > 2 || result.getList().isEmpty() || !result.getVod().getPic().isEmpty()) return result;
         ArrayList<String> ids = new ArrayList<>();
         boolean empty = site.getCategories().isEmpty();
         for (Vod item : result.getList()) if (empty || site.getCategories().contains(item.getTypeName())) ids.add(item.getId());
+        if (ids.size() < 6) {
+            ids.clear();
+            for (Vod item : result.getList()) ids.add(item.getId());
+        }
         if (ids.isEmpty()) return result.clear();
         ArrayMap<String, String> params = new ArrayMap<>();
         params.put("ac", ac(site.getType()));
         params.put("ids", TextUtils.join(",", ids));
-        try (Response response = OkHttp.newCall(site.getApi(), site.getHeader(), params).execute()) {
+        Call call = timeoutMs > 0
+                ? OkHttp.client(timeoutMs).newCall(new Request.Builder().url(OkHttp.buildUrl(site.getApi(), params)).headers(Headers.of(site.getHeader())).build())
+                : OkHttp.newCall(site.getApi(), site.getHeader(), params);
+        try (Response response = call.execute()) {
             result.setList(Result.fromType(site.getType(), response.body().string()).getList());
             return result;
         }

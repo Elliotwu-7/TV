@@ -11,6 +11,7 @@ def releaseStoreFile = localProps['storeFile'] ?: System.getenv('Z10_RELEASE_STO
 def releaseStorePassword = localProps['storePassword'] ?: System.getenv('Z10_RELEASE_STORE_PASSWORD')
 def releaseKeyAlias = localProps['keyAlias'] ?: System.getenv('Z10_RELEASE_KEY_ALIAS')
 def releaseKeyPassword = localProps['keyPassword'] ?: System.getenv('Z10_RELEASE_KEY_PASSWORD')
+def z10SubscriptionUrl = (localProps['z10SubscriptionUrl'] ?: System.getenv('Z10_SUBSCRIPTION_URL') ?: '').toString().trim()
 
 android {
     namespace = 'com.fongmi.android.tv'
@@ -21,9 +22,10 @@ android {
         applicationId "com.z10.box"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
-        versionCode 6
-        versionName "1.0.5-z10"
+        versionCode 9
+        versionName "1.0.8-z10"
         buildConfigField "boolean", "Z10_SYSTEM_CODECS", "true"
+        buildConfigField "String", "Z10_SUBSCRIPTION_URL", "\"${z10SubscriptionUrl.replace('"', '\\"')}\""
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]
@@ -47,7 +49,7 @@ android {
     }
 
     packaging {
-        jniLibs.excludes += ['**/libmpv.so', '**/libplayer.so', '**/libffmpeg*.so', '**/libav*.so', '**/libsw*.so']
+        jniLibs.excludes += ['**/libmpv.so', '**/libplayer.so']
     }
 
     sourceSets.main.java.exclude 'com/fongmi/android/tv/player/mpv/MpvErrorMsgProvider.java'

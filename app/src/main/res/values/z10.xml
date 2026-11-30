@@ -7,5 +7,12 @@
     <string name="z10_sources_cached">数据源暂不可用，已使用本地缓存</string>
     <string name="z10_sensitive_title">敏感内容</string>
     <string name="z10_sensitive_invalid">密码错误</string>
-    <string name="z10_sensitive_unavailable">当前数据源没有采集集合</string>
+    <string name="z10_sensitive_unavailable">当前数据源没有敏感内容</string>
+    <string name="z10_subscription_title">订阅源管理</string>
+    <string name="z10_subscription_builtin">内置默认源（点击配置远端订阅）</string>
+    <string name="z10_subscription_hint">输入订阅服务地址，如 https://sub.yourdomain.com</string>
+    <string name="z10_subscription_save_sync">保存并同步</string>
+    <string name="z10_subscription_clear">恢复内置源</string>
+    <string name="z10_subscription_cleared">已恢复内置高速点播源</string>
+    <string name="z10_subscription_synced">订阅源已更新（v%1$d）：%2$d 个点播源，%3$d 个直播源</string>
 </resources>

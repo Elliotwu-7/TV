@@ -292,7 +292,15 @@ public class Vod implements Parcelable, Diffable<Vod> {
         String[] playFlags = getPlayFrom().split("\\$\\$\\$");
         if (!getFlags().isEmpty()) for (Flag item : getFlags()) item.setEpisodes(item.getUrls());
         else IntStream.range(0, playFlags.length).filter(i -> !playFlags[i].trim().isEmpty() && i < playUrls.length && !TextUtils.isEmpty(playUrls[i])).mapToObj(i -> Flag.create(playFlags[i].trim(), playUrls[i])).forEach(getFlags()::add);
+        getFlags().sort((a, b) -> Boolean.compare(isDirectFlag(b), isDirectFlag(a)));
         return this;
+    }
+
+    private static boolean isDirectFlag(Flag flag) {
+        if (flag == null) return false;
+        String name = flag.getFlag() == null ? "" : flag.getFlag().toLowerCase();
+        String urls = flag.getUrls() == null ? "" : flag.getUrls().toLowerCase();
+        return name.contains("m3u8") || name.contains("mp4") || urls.contains(".m3u8") || urls.contains(".mp4");
     }
 
     public Vod trans() {

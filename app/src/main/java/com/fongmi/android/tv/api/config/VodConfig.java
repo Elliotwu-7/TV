@@ -10,6 +10,7 @@ import com.fongmi.android.tv.bean.Depot;
 import com.fongmi.android.tv.bean.Parse;
 import com.fongmi.android.tv.bean.Rule;
 import com.fongmi.android.tv.bean.Site;
+import com.fongmi.android.tv.browse.BrowseTree;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.Callback;
@@ -188,11 +189,7 @@ public class VodConfig extends BaseConfig {
     }
 
     private Site getDefaultHome(List<Site> available) {
-        if (available.isEmpty()) return new Site();
-        if (!PortalSources.isX86()) return available.get(0);
-        return available.stream().filter(item -> item.getType() == 4 && item.getSearchable() > 0).findFirst()
-                .or(() -> available.stream().filter(item -> item.getType() == 1 && item.getSearchable() > 0).findFirst())
-                .orElse(available.get(0));
+        return available.isEmpty() ? new Site() : available.get(0);
     }
 
     private void initParse(Config config, JsonObject object) {
@@ -278,9 +275,14 @@ public class VodConfig extends BaseConfig {
     }
 
     public boolean openSensitive(String password) {
+        if (!SensitiveContent.unlock(password)) return false;
         Site site = getSites().stream().filter(SensitiveContent::isSensitiveSite).findFirst().orElse(null);
-        if (site == null || !SensitiveContent.unlock(password)) return false;
-        setHome(site);
+        if (site != null) setHome(getConfig(), site, true);
+        BrowseTree.clear();
+        RefreshEvent.home();
+        RefreshEvent.live();
+        RefreshEvent.keep();
+        RefreshEvent.history();
         return true;
     }
 

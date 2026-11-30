@@ -7,7 +7,7 @@ import com.github.catvod.utils.Prefers;
 public class Setting {
 
     private static final int MIN_WALL = 0;
-    private static final int MAX_WALL = 4;
+    private static final int MAX_WALL = 5;
     private static final int MIN_WALL_TYPE = 0;
     private static final int MAX_WALL_TYPE = 2;
     private static final int MIN_SITE_MODE = 0;
@@ -135,5 +135,45 @@ public class Setting {
 
     public static void putZhuyin(boolean zhuyin) {
         Prefers.put("zhuyin", zhuyin);
+    }
+
+    public static String getSubscriptionUrl() {
+        return Prefers.getString("z10_subscription_url");
+    }
+
+    public static void putSubscriptionUrl(String url) {
+        Prefers.put("z10_subscription_url", url == null ? "" : url.trim());
+    }
+
+    public static int getSubscriptionVodVersion() {
+        return Prefers.getInt("z10_subscription_vod_version", 0);
+    }
+
+    public static void putSubscriptionVodVersion(int version) {
+        Prefers.put("z10_subscription_vod_version", version);
+    }
+
+    public static String getSubscriptionVodEtag() {
+        return Prefers.getString("z10_subscription_vod_etag");
+    }
+
+    public static void putSubscriptionVodEtag(String etag) {
+        Prefers.put("z10_subscription_vod_etag", etag == null ? "" : etag);
+    }
+
+    public static String getSubscriptionLiveEtag() {
+        return Prefers.getString("z10_subscription_live_etag");
+    }
+
+    public static void putSubscriptionLiveEtag(String etag) {
+        Prefers.put("z10_subscription_live_etag", etag == null ? "" : etag);
+    }
+
+    public static long getSubscriptionUpdatedAt() {
+        return Prefers.getLong("z10_subscription_updated_at", 0L);
+    }
+
+    public static void putSubscriptionUpdatedAt(long timestamp) {
+        Prefers.put("z10_subscription_updated_at", timestamp);
     }
 }

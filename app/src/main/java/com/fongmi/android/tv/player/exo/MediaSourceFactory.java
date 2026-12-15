@@ -31,7 +31,9 @@ import java.util.Map;
 
 public class MediaSourceFactory implements MediaSource.Factory {
 
-    private static final int CACHE_SPACE_PERCENT = 80;
+    static final int CACHE_SPACE_PERCENT = 10;
+    static final long MAX_CACHE_BYTES = PreloadSetting.MAX_SIZE_MB * 1024L * 1024L;
+    static final long MIN_FREE_STORAGE_BYTES = 512L * 1024L * 1024L;
 
     private static StandaloneDatabaseProvider databaseProvider;
     private static Cache cache;
@@ -65,8 +67,18 @@ public class MediaSourceFactory implements MediaSource.Factory {
     private static long getMaxCacheSize(File dir) {
         long usedBytes = FileUtil.getDirectorySize(dir);
         long availableBytes = Math.max(0, FileUtil.getAvailableStorageSpace(dir));
-        long storageBudget = (usedBytes + availableBytes) * CACHE_SPACE_PERCENT / 100;
-        return Math.min(PreloadSetting.getPreloadSizeBytes(), storageBudget);
+        return computeMaxCacheSize(usedBytes, availableBytes, PreloadSetting.getPreloadSizeBytes());
+    }
+
+    static long computeMaxCacheSize(long usedBytes, long availableBytes, long configuredBytes) {
+        long safeUsed = Math.max(0L, usedBytes);
+        long safeAvail = Math.max(0L, availableBytes);
+        long totalRelevant = safeAvail > Long.MAX_VALUE - safeUsed ? Long.MAX_VALUE : safeUsed + safeAvail;
+        long reserveBudget = Math.max(0L, totalRelevant - MIN_FREE_STORAGE_BYTES);
+        long percentBudget = (totalRelevant / 100L) * CACHE_SPACE_PERCENT;
+        long storageBudget = Math.min(reserveBudget, percentBudget);
+        long configuredCap = Math.min(Math.max(0L, configuredBytes), MAX_CACHE_BYTES);
+        return Math.min(configuredCap, storageBudget);
     }
 
     @NonNull

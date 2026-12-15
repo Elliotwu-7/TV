@@ -1,14 +1,19 @@
 package com.fongmi.android.tv.service;
 
+import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
@@ -35,7 +40,9 @@ import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.player.media.PlaySpec;
 import com.fongmi.android.tv.server.Server;
+import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.Task;
+import com.fongmi.android.tv.utils.UserUtil;
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -52,17 +59,22 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
     public static final String LOCAL_BIND_ACTION = BuildConfig.APPLICATION_ID.concat(".LOCAL_BIND");
 
+    private static final String TAG = "PlaybackService";
     private static final SessionCommand COMMAND_REPEAT = new SessionCommand(ActionEvent.REPEAT, Bundle.EMPTY);
     private static final String ACTION_MEDIA_BROWSER_SERVICE = "android.media.browse.MediaBrowserService";
 
     private static volatile boolean running;
 
     private final List<PlayerCallback> playerCallbacks = new CopyOnWriteArrayList<>();
+    private final Runnable backgroundReleaseTask = this::onBackgroundReleaseTimeout;
+    private final App.BackgroundListener backgroundListener = this::onBackgroundChanged;
     private final MediaClients clients = new MediaClients();
     private final IBinder binder = new LocalBinder();
 
     private NavigationCallback navigationCallback;
+    private boolean backgroundReleaseScheduled;
     private MediaLibrarySession session;
+    private boolean headlessSystemUser;
     private Runnable onNewBinding;
     private PlayerManager player;
     private String navigationKey;
@@ -88,6 +100,11 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     @Override
     public void onCreate() {
         super.onCreate();
+        headlessSystemUser = UserUtil.isHeadlessSystemUser(this);
+        if (headlessSystemUser) {
+            Log.i(TAG, "Skip initialization on headless system user 0");
+            return;
+        }
         running = true;
         player = new PlayerManager(this);
         sessionPlayer = player.getPlayer();
@@ -95,8 +112,10 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         session = new MediaLibrarySession.Builder(this, wrap(sessionPlayer), this).build();
         session.setSessionActivity(buildDefaultIntent());
         EventBus.getDefault().register(this);
+        App.addBackgroundListener(backgroundListener);
         Server.get().setService(this);
         setupNotification();
+        scheduleOrCancelBackgroundRelease();
     }
 
     private PendingIntent buildDefaultIntent() {
@@ -122,11 +141,39 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (headlessSystemUser) {
+            stopHeadlessSafely(startId);
+            return START_NOT_STICKY;
+        }
         if (intent != null) handleAction(intent.getAction());
-        return super.onStartCommand(intent, flags, startId);
+        super.onStartCommand(intent, flags, startId);
+        scheduleOrCancelBackgroundRelease();
+        return START_NOT_STICKY;
+    }
+
+    private void stopHeadlessSafely(int startId) {
+        try {
+            Notification notification = new NotificationCompat.Builder(this, Notify.DEFAULT)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(getString(R.string.app_name))
+                    .setSilent(true)
+                    .build();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(Notify.ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(Notify.ID, notification);
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } catch (Throwable ignored) {
+        } finally {
+            Log.i(TAG, "Stopped PlaybackService safely on headless system user 0");
+            if (startId >= 0) stopSelf(startId);
+            else stopSelf();
+        }
     }
 
     private void handleAction(String action) {
+        if (player == null) return;
         if (ActionEvent.PLAY.equals(action)) player.play();
         else if (ActionEvent.PAUSE.equals(action)) player.pause();
         else if (ActionEvent.PREV.equals(action)) dispatchPrev();
@@ -147,6 +194,10 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
     @Override
     public IBinder onBind(Intent intent) {
+        if (headlessSystemUser) {
+            stopSelf();
+            return null;
+        }
         if (isLocalBind(intent)) return binder;
         if (isBrowserBind(intent)) clients.bind();
         return super.onBind(intent);
@@ -154,6 +205,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
     @Override
     public boolean onUnbind(Intent intent) {
+        if (headlessSystemUser) return false;
         if (isBrowserBind(intent)) releaseBrowser();
         if (isLocalBind(intent)) tryShutdown();
         return super.onUnbind(intent);
@@ -161,6 +213,15 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        if (headlessSystemUser) {
+            stopSelf();
+            return;
+        }
+        if (!isActivelyPlaying()) {
+            saveProgress();
+            if (player != null) player.suspendForBackground();
+            removeForeground();
+        }
         tryShutdown();
     }
 
@@ -173,15 +234,18 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     @Override
     public void onDestroy() {
         running = false;
+        cancelBackgroundRelease();
+        App.removeBackgroundListener(backgroundListener);
         releaseSession();
-        player.release();
+        if (player != null) player.release();
         removeForeground();
-        Server.get().setService(null);
-        EventBus.getDefault().unregister(this);
+        if (Server.get().getService() == this) Server.get().setService(null);
+        if (EventBus.getDefault().isRegistered(this)) EventBus.getDefault().unregister(this);
         super.onDestroy();
     }
 
     private void stopAndClear() {
+        if (player == null) return;
         player.stop();
         player.clearMediaItems();
     }
@@ -189,17 +253,70 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     public void suspend() {
         stopAndClear();
         removeForeground();
+        scheduleOrCancelBackgroundRelease();
     }
 
     public void shutdown() {
         if (!running) return;
         running = false;
+        cancelBackgroundRelease();
         stopAndClear();
         stopSelf();
     }
 
     private void tryShutdown() {
         if (!hasNavigationCallback() && !hasMediaClient()) shutdown();
+        else scheduleOrCancelBackgroundRelease();
+    }
+
+    private boolean isActivelyPlaying() {
+        if (sessionPlayer == null || player == null || player.isSuspended()) return false;
+        return PlaybackPolicy.isActivelyPlaying(sessionPlayer.getPlayWhenReady(), sessionPlayer.getPlaybackState());
+    }
+
+    private boolean hasActiveClients() {
+        return hasNavigationCallback() || hasMediaClient() || hasPlayerCallback();
+    }
+
+    private void onBackgroundChanged(boolean inBackground) {
+        scheduleOrCancelBackgroundRelease();
+    }
+
+    private void cancelBackgroundRelease() {
+        backgroundReleaseScheduled = false;
+        App.removeCallbacks(backgroundReleaseTask);
+    }
+
+    private void scheduleOrCancelBackgroundRelease() {
+        if (!running || headlessSystemUser || player == null) {
+            cancelBackgroundRelease();
+            return;
+        }
+        if (PlaybackPolicy.shouldScheduleBackgroundRelease(App.isInBackground(), isActivelyPlaying(), player.isSuspended(), hasActiveClients())) {
+            if (!backgroundReleaseScheduled) {
+                backgroundReleaseScheduled = true;
+                Log.i(TAG, "Scheduled background decoder release in " + PlaybackPolicy.BACKGROUND_RELEASE_TIMEOUT_MS + "ms");
+                App.post(backgroundReleaseTask, PlaybackPolicy.BACKGROUND_RELEASE_TIMEOUT_MS);
+            }
+        } else {
+            cancelBackgroundRelease();
+        }
+    }
+
+    private void onBackgroundReleaseTimeout() {
+        backgroundReleaseScheduled = false;
+        if (!running || headlessSystemUser || player == null) return;
+        if (!App.isInBackground() || isActivelyPlaying()) return;
+        Log.i(TAG, "Background idle timeout reached: releasing ExoPlayer/OMX decoder and exiting foreground");
+        saveProgress();
+        boolean released = player.suspendForBackground();
+        removeForeground();
+        Log.i(TAG, "Background release done: decoderReleased=" + released + ", hasActiveClients=" + hasActiveClients());
+        if (!hasActiveClients()) {
+            shutdown();
+        } else {
+            stopSelf();
+        }
     }
 
     private void releaseBrowser() {
@@ -231,7 +348,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     }
 
     private void saveProgress() {
-        if (hasNavigationCallback() || session == null) return;
+        if (hasNavigationCallback() || session == null || player == null) return;
         if (BrowseTree.saveProgress(player.getPosition(), player.getDuration())) {
             session.notifyChildrenChanged("VOD", 0, null);
         }
@@ -252,7 +369,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     @Nullable
     @Override
     public MediaLibrarySession onGetSession(@NonNull MediaSession.ControllerInfo controllerInfo) {
-        return session;
+        return headlessSystemUser ? null : session;
     }
 
     @NonNull
@@ -292,6 +409,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     public void setNavigationCallback(NavigationCallback navigationCallback, String key) {
         this.navigationCallback = navigationCallback;
         this.navigationKey = key;
+        scheduleOrCancelBackgroundRelease();
     }
 
     private boolean isNavigationOwner() {
@@ -304,6 +422,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
     public void removePlayerCallback(PlayerCallback callback) {
         playerCallbacks.remove(callback);
+        scheduleOrCancelBackgroundRelease();
     }
 
     public boolean hasPlayerCallback() {
@@ -437,6 +556,36 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
             }
 
             @Override
+            public void prepare() {
+                if (player != null && player.isSuspended()) {
+                    player.resumeFromBackground();
+                    return;
+                }
+                if (player != null && base != player.getPlayer()) player.getPlayer().prepare();
+                else super.prepare();
+            }
+
+            @Override
+            public void play() {
+                if (player != null && player.isSuspended()) {
+                    player.resumeFromBackground();
+                    return;
+                }
+                if (player != null && base != player.getPlayer()) player.play();
+                else super.play();
+            }
+
+            @Override
+            public void setPlayWhenReady(boolean playWhenReady) {
+                if (playWhenReady && player != null && player.isSuspended()) {
+                    player.resumeFromBackground();
+                    return;
+                }
+                if (player != null && base != player.getPlayer()) player.getPlayer().setPlayWhenReady(playWhenReady);
+                else super.setPlayWhenReady(playWhenReady);
+            }
+
+            @Override
             public void stop() {
                 dispatchStop();
             }
@@ -486,11 +635,12 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
     @Override
     public void onPlayerRebuild(Player newPlayer) {
-        sessionPlayer.removeListener(listener);
+        if (sessionPlayer != null) sessionPlayer.removeListener(listener);
         sessionPlayer = newPlayer;
-        sessionPlayer.addListener(listener);
-        if (session != null) session.setPlayer(wrap(newPlayer));
+        if (sessionPlayer != null) sessionPlayer.addListener(listener);
+        if (session != null && newPlayer != null) session.setPlayer(wrap(newPlayer));
         playerCallbacks.forEach(callback -> callback.onPlayerRebuild(newPlayer));
+        scheduleOrCancelBackgroundRelease();
     }
 
     @Override
@@ -517,6 +667,17 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         @Override
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_ENDED && !(hasNavigationCallback() && isNavigationOwner())) navigateItem(1);
+            scheduleOrCancelBackgroundRelease();
+        }
+
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            scheduleOrCancelBackgroundRelease();
+        }
+
+        @Override
+        public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            scheduleOrCancelBackgroundRelease();
         }
 
         @Override

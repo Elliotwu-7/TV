@@ -13,6 +13,7 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.Renderer;
@@ -45,6 +46,15 @@ import java.util.stream.Collectors;
 
 public class ExoUtil {
 
+    static final int BUFFER_MIN_MS = 10_000;
+    static final int BUFFER_MAX_MS = 20_000;
+    static final int BUFFER_FOR_PLAYBACK_MS = 1_500;
+    static final int BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_000;
+    static final int TARGET_BUFFER_BYTES = 16 * 1024 * 1024;
+    static final int BACK_BUFFER_DURATION_MS = 0;
+    static final int MAX_VIDEO_WIDTH = 2560;
+    static final int MAX_VIDEO_HEIGHT = 1440;
+
     private static final boolean NO_SYSTEM_DMA_HEAP = !new File("/dev/dma_heap/system").exists() && !new File("/dev/ion").exists();
 
     static {
@@ -55,13 +65,27 @@ public class ExoUtil {
     }
 
     public static ExoPlayer buildPlayer(int decode, Player.Listener listener) {
-        ExoPlayer player = new ExoPlayer.Builder(App.get()).setTrackSelector(buildTrackSelector()).setRenderersFactory(buildPlaybackRenderersFactory(decode)).setMediaSourceFactory(buildMediaSourceFactory()).build();
+        ExoPlayer player = new ExoPlayer.Builder(App.get())
+                .setLoadControl(buildLoadControl())
+                .setTrackSelector(buildTrackSelector())
+                .setRenderersFactory(buildPlaybackRenderersFactory(decode))
+                .setMediaSourceFactory(buildMediaSourceFactory())
+                .build();
         if (BuildConfig.DEBUG) player.addAnalyticsListener(new EventLogger());
         player.setAudioAttributes(AudioAttributes.DEFAULT, true);
         player.setHandleAudioBecomingNoisy(true);
         player.setPlayWhenReady(true);
         player.addListener(listener);
         return player;
+    }
+
+    static DefaultLoadControl buildLoadControl() {
+        return new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(BUFFER_MIN_MS, BUFFER_MAX_MS, BUFFER_FOR_PLAYBACK_MS, BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+                .setTargetBufferBytes(TARGET_BUFFER_BYTES)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .setBackBuffer(BACK_BUFFER_DURATION_MS, false)
+                .build();
     }
 
     public static String getMimeType(int errorCode) {
@@ -86,7 +110,8 @@ public class ExoUtil {
         if (PlayerSetting.isPreferAAC()) builder.setPreferredAudioMimeType(MimeTypes.AUDIO_AAC);
         builder.setPreferredTextLanguages(LangUtil.getPreferredTextLanguages());
         builder.setTunnelingEnabled(PlayerSetting.isTunnelingEnabled());
-        builder.setForceHighestSupportedBitrate(true);
+        builder.setMaxVideoSize(MAX_VIDEO_WIDTH, MAX_VIDEO_HEIGHT);
+        builder.setForceHighestSupportedBitrate(false);
         trackSelector.setParameters(builder.build());
         return trackSelector;
     }

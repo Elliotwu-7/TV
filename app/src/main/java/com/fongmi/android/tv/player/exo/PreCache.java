@@ -56,7 +56,15 @@ public class PreCache {
     }
 
     private DiskPreloadManager.Options createOptions() {
-        return DiskPreloadManager.Options.builder().setDurationMs(PreloadSetting.getPreloadDurationMs()).setMaxThreads(PreloadSetting.getPreloadThreads()).build();
+        return createOptions(PreloadSetting.getPreloadDurationMs(), PreloadSetting.getPreloadThreads());
+    }
+
+    static DiskPreloadManager.Options createOptions(long rawDurationMs, int rawThreads) {
+        long minDurationMs = PreloadSetting.MIN_TIME_SECONDS * 1000L;
+        long maxDurationMs = PreloadSetting.MAX_TIME_SECONDS * 1000L;
+        long durationMs = Math.clamp(rawDurationMs, minDurationMs, maxDurationMs);
+        int maxThreads = PreloadSetting.clampThreads(rawThreads);
+        return DiskPreloadManager.Options.builder().setDurationMs(durationMs).setMaxThreads(maxThreads).build();
     }
 
     private boolean canPreload(MediaItem mediaItem) {

@@ -17,14 +17,26 @@ import com.fongmi.hook.Hook;
 import com.github.catvod.Init;
 import com.google.gson.Gson;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+
 public class App extends Application implements Application.ActivityLifecycleCallbacks {
+
+    public interface BackgroundListener {
+        void onBackgroundChanged(boolean inBackground);
+    }
 
     private static volatile App instance;
 
+    private final Set<Activity> startedActivities = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final CopyOnWriteArrayList<BackgroundListener> backgroundListeners = new CopyOnWriteArrayList<>();
     private final Handler handler;
     private final Gson gson;
     private final long time;
 
+    private volatile boolean inBackground = true;
     private Activity activity;
     private Hook hook;
 
@@ -49,6 +61,21 @@ public class App extends Application implements Application.ActivityLifecycleCal
 
     public static Activity activity() {
         return get().activity;
+    }
+
+    public static boolean isInBackground() {
+        App app = get();
+        return app == null || app.inBackground;
+    }
+
+    public static void addBackgroundListener(BackgroundListener listener) {
+        App app = get();
+        if (app != null && listener != null) app.backgroundListeners.addIfAbsent(listener);
+    }
+
+    public static void removeBackgroundListener(BackgroundListener listener) {
+        App app = get();
+        if (app != null && listener != null) app.backgroundListeners.remove(listener);
     }
 
     public static void post(Runnable runnable) {
@@ -111,6 +138,10 @@ public class App extends Application implements Application.ActivityLifecycleCal
 
     @Override
     public void onActivityDestroyed(@NonNull Activity activity) {
+        startedActivities.remove(activity);
+        if (startedActivities.isEmpty() && !activity.isChangingConfigurations()) {
+            updateBackgroundState(true);
+        }
     }
 
     @Override
@@ -119,9 +150,23 @@ public class App extends Application implements Application.ActivityLifecycleCal
 
     @Override
     public void onActivityStarted(@NonNull Activity activity) {
+        startedActivities.add(activity);
+        updateBackgroundState(false);
     }
 
     @Override
     public void onActivityStopped(@NonNull Activity activity) {
+        startedActivities.remove(activity);
+        if (startedActivities.isEmpty() && !activity.isChangingConfigurations()) {
+            updateBackgroundState(true);
+        }
+    }
+
+    private void updateBackgroundState(boolean background) {
+        if (this.inBackground == background) return;
+        this.inBackground = background;
+        for (BackgroundListener listener : backgroundListeners) {
+            listener.onBackgroundChanged(background);
+        }
     }
 }

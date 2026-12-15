@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.player.parse;
 
+import android.os.Looper;
 import android.text.TextUtils;
 
 import com.fongmi.android.tv.App;
@@ -30,15 +31,27 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import okhttp3.Response;
 
 public class ParseJob implements ParseCallback {
 
+    static final int MAX_PARSE_THREADS = 3;
+    static final int MAX_PARSE_QUEUE = 64;
+    static final long KEEP_ALIVE_SECONDS = 30L;
+    static final int MAX_WEB_VIEWS = 2;
+
     private final AtomicBoolean done = new AtomicBoolean();
     private final List<CustomWebView> webViews;
+    private ScheduledFuture<?> timeoutFuture;
     private ExecutorService executor;
     private ExecutorService infinite;
     private ParseCallback callback;
@@ -46,9 +59,33 @@ public class ParseJob implements ParseCallback {
 
     private ParseJob(ParseCallback callback) {
         this.executor = Executors.newSingleThreadExecutor();
-        this.infinite = Executors.newCachedThreadPool();
+        this.infinite = newBoundedExecutor();
         this.webViews = new ArrayList<>();
         this.callback = callback;
+    }
+
+    static ThreadPoolExecutor newBoundedExecutor() {
+        AtomicInteger seq = new AtomicInteger(1);
+        ThreadFactory factory = r -> {
+            Thread thread = new Thread(r, "ParseJob-worker-" + seq.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        };
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                MAX_PARSE_THREADS,
+                MAX_PARSE_THREADS,
+                KEEP_ALIVE_SECONDS,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(MAX_PARSE_QUEUE),
+                factory,
+                new ThreadPoolExecutor.AbortPolicy()
+        );
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
+    static boolean canCreateWebView(boolean isDone, int currentCount) {
+        return !isDone && currentCount < MAX_WEB_VIEWS;
     }
 
     public static ParseJob create(ParseCallback callback) {
@@ -78,7 +115,7 @@ public class ParseJob implements ParseCallback {
 
     private void execute(Result result) {
         Future<?> task = executor.submit(getTask(result));
-        Task.schedule(() -> {
+        timeoutFuture = Task.scheduler().schedule(() -> {
             if (task.cancel(true)) onParseError();
         }, Constant.TIMEOUT_PARSE_DEF, TimeUnit.MILLISECONDS);
     }
@@ -140,7 +177,18 @@ public class ParseJob implements ParseCallback {
         List<Parse> webs = VodConfig.get().getParses(0, flag);
         int count = json.size() + (webs.isEmpty() ? 0 : 1);
         CountDownLatch latch = new CountDownLatch(count);
-        for (Parse item : json) infinite.execute(() -> jsonParse(latch, item, webUrl));
+        ExecutorService pool = infinite;
+        for (Parse item : json) {
+            if (done.get() || pool == null || pool.isShutdown()) {
+                latch.countDown();
+                continue;
+            }
+            try {
+                pool.execute(() -> jsonParse(latch, item, webUrl));
+            } catch (RejectedExecutionException e) {
+                latch.countDown();
+            }
+        }
         if (!webs.isEmpty()) startWeb(webs, webUrl);
         latch.await();
         onParseError();
@@ -148,6 +196,7 @@ public class ParseJob implements ParseCallback {
 
     private void jsonParse(CountDownLatch latch, Parse item, String webUrl) {
         try {
+            if (done.get()) return;
             jsonParse(item, webUrl, false);
         } catch (Exception e) {
             e.printStackTrace();
@@ -183,10 +232,14 @@ public class ParseJob implements ParseCallback {
     }
 
     private void startWeb(String key, String from, Map<String, String> headers, String url, String click) {
+        if (done.get()) return;
         if (!WebViewUtil.support()) {
             onParseError();
         } else {
-            App.post(() -> webViews.add(CustomWebView.create(App.get()).start(key, from, headers, url, click, this, !url.contains("player/?url="))));
+            App.post(() -> {
+                if (!canCreateWebView(done.get(), webViews.size())) return;
+                webViews.add(CustomWebView.create(App.get()).start(key, from, headers, url, click, this, !url.contains("player/?url=")));
+            });
         }
     }
 
@@ -215,18 +268,29 @@ public class ParseJob implements ParseCallback {
     }
 
     private void stopWeb() {
-        for (CustomWebView webView : webViews) webView.stop(false);
-        for (CustomWebView webView : webViews) webView.destroy();
-        if (!webViews.isEmpty()) webViews.clear();
+        if (Looper.myLooper() == Looper.getMainLooper()) destroyWebViews();
+        else App.post(this::destroyWebViews);
+    }
+
+    private void destroyWebViews() {
+        if (webViews.isEmpty()) return;
+        List<CustomWebView> snapshot = new ArrayList<>(webViews);
+        webViews.clear();
+        for (CustomWebView webView : snapshot) {
+            webView.stop(false);
+            webView.destroy();
+        }
     }
 
     public void stop() {
+        done.set(true);
+        callback = null;
+        if (timeoutFuture != null) timeoutFuture.cancel(false);
         if (executor != null) executor.shutdownNow();
         if (infinite != null) infinite.shutdownNow();
+        timeoutFuture = null;
         infinite = null;
         executor = null;
-        callback = null;
-        done.set(true);
         stopWeb();
     }
 }

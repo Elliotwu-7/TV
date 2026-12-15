@@ -40,6 +40,18 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/quickBack"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/selector_icon_control"
+            android:contentDescription="@string/control_back"
+            android:scaleType="center"
+            android:src="@drawable/ic_control_back" />
+
     </FrameLayout>
 
     <androidx.appcompat.widget.LinearLayoutCompat

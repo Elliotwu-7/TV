@@ -53,7 +53,7 @@ public class PlayerSetting {
     }
 
     public static int getRender() {
-        return Math.clamp(Prefers.getInt("render", RENDER_SURFACE), RENDER_SURFACE, RENDER_TEXTURE);
+        return Math.clamp(Prefers.getInt("render", BuildConfig.Z10_SYSTEM_CODECS ? RENDER_TEXTURE : RENDER_SURFACE), RENDER_SURFACE, RENDER_TEXTURE);
     }
 
     public static void putRender(int render) {

@@ -61,6 +61,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
 
     @Override
     protected void initEvent() {
+        mBinding.toolbar.setNavigationOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
         mBinding.engine.setOnClickListener(this::setEngine);
         mBinding.mpvConf.setOnClickListener(this::onMpvConf);
         mBinding.mpvGpuNext.setOnClickListener(this::setMpvGpuNext);

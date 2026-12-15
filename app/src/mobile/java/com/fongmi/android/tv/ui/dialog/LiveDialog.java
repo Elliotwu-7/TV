@@ -14,6 +14,7 @@ import com.fongmi.android.tv.impl.LiveListener;
 import com.fongmi.android.tv.ui.adapter.LiveAdapter;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickListener {
@@ -83,7 +84,7 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
     @Override
     public boolean onBootLongClick(Live item) {
         boolean result = !item.isBoot();
-        LiveConfig.get().getLives().forEach(live -> live.boot(result).save());
+        SensitiveContent.filterLives(LiveConfig.get().getLives()).forEach(live -> live.boot(result).save());
         adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         return true;
     }
@@ -91,7 +92,7 @@ public class LiveDialog extends BaseAlertDialog implements LiveAdapter.OnClickLi
     @Override
     public boolean onPassLongClick(Live item) {
         boolean result = !item.isPass();
-        LiveConfig.get().getLives().forEach(live -> live.pass(result).save());
+        SensitiveContent.filterLives(LiveConfig.get().getLives()).forEach(live -> live.pass(result).save());
         adapter.notifyItemRangeChanged(0, adapter.getItemCount());
         return true;
     }

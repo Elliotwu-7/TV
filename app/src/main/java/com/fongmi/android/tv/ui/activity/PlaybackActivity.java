@@ -451,7 +451,9 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
 
         @Override
         public void onPlayerRebuild(Player player) {
-            if (isOwner()) setRender();
+            if (!isOwner()) return;
+            if (player != null && player.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE)) setRender();
+            else detachSurface();
         }
 
         @Override

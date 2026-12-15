@@ -10,12 +10,14 @@ import androidx.annotation.NonNull;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.api.config.LiveConfig;
+import com.fongmi.android.tv.utils.UserUtil;
 
 public class BootReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null || !isBootAction(intent.getAction())) return;
+        if (UserUtil.isHeadlessSystemUser(context)) return;
         registerCallback();
     }
 

@@ -10,4 +10,16 @@
         android:layout_height="match_parent"
         app:zxing_scanner_layout="@layout/view_scanner" />
 
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/back"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/selector_icon_control"
+        android:contentDescription="@string/control_back"
+        android:scaleType="center"
+        android:src="@drawable/ic_control_back" />
+
 </FrameLayout>

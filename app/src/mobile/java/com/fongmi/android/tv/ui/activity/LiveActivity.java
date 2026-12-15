@@ -77,6 +77,7 @@ import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PiP;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.SensitiveContent;
 import com.fongmi.android.tv.utils.Traffic;
 import com.fongmi.android.tv.utils.Util;
 
@@ -195,6 +196,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     @SuppressLint("ClickableViewAccessibility")
     protected void initEvent() {
         setActionClick(mBinding.control.back, view -> onBack());
+        setActionClick(mBinding.quickBack, view -> onBack());
         setActionClick(mBinding.control.cast, view -> onCast());
         setActionClick(mBinding.control.info, view -> onInfo());
         setActionClick(mBinding.control.play, view -> checkPlay());
@@ -333,14 +335,14 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     private void setGroup(Live live) {
         List<Group> items = new ArrayList<>();
-        for (Group group : live.getGroups()) (group.isHidden() ? mHides : items).add(group);
+        for (Group group : SensitiveContent.filterGroups(live.getGroups())) (group.isHidden() ? mHides : items).add(group);
         mGroupAdapter.addAll(items);
         setPosition(LiveConfig.get().findKeepPosition(items));
     }
 
     private void setWidth(Live live) {
         int padding = ResUtil.dp2px(48);
-        if (live.getWidth() == 0) for (Group item : live.getGroups()) live.setWidth(Math.max(live.getWidth(), ResUtil.getTextWidth(item.getName(), 16)));
+        if (live.getWidth() == 0) for (Group item : SensitiveContent.filterGroups(live.getGroups())) live.setWidth(Math.max(live.getWidth(), ResUtil.getTextWidth(item.getName(), 16)));
         int width = Math.min(Math.max(live.getWidth() + padding, ResUtil.dp2px(144)), ResUtil.getScreenWidth() / 4);
         setWidth(mBinding.group, width);
     }
@@ -518,12 +520,14 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     private void hideUI() {
         if (isGone(mBinding.recycler)) return;
         mBinding.recycler.setVisibility(View.GONE);
+        updateQuickBackVisibility();
         setPosition();
     }
 
     private void showUI() {
         if (isVisible(mBinding.recycler) || mGroupAdapter.getItemCount() == 0) return;
         mBinding.recycler.setVisibility(View.VISIBLE);
+        updateQuickBackVisibility();
         mBinding.channel.requestFocus();
         setPosition();
         hideEpg();
@@ -579,6 +583,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
         mBinding.control.back.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.top.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
+        updateQuickBackVisibility();
         App.post(() -> (isLock() ? mBinding.control.right.lock : mBinding.control.play).requestFocus(), 50);
         setR1Callback();
         hideInfo();
@@ -588,7 +593,13 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
         mBinding.control.action.secondary.setVisibility(View.GONE);
         mBinding.control.action.more.setSelected(false);
         mBinding.control.getRoot().setVisibility(View.GONE);
+        updateQuickBackVisibility();
         App.removeCallbacks(mR1);
+    }
+
+    private void updateQuickBackVisibility() {
+        boolean showQuick = !isLock() && !isInPictureInPictureMode() && !isVisible(mBinding.control.getRoot()) && !isVisible(mBinding.recycler);
+        mBinding.quickBack.setVisibility(showQuick ? View.VISIBLE : View.GONE);
     }
 
     private void showInfo() {
@@ -711,6 +722,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     private void setEpg(Epg epg) {
         if (mChannel == null || !mChannel.getTvgId().equals(epg.getKey())) return;
+        epg = SensitiveContent.filterEpg(epg);
         EpgData data = epg.getEpgData();
         boolean hasTitle = !data.getTitle().isEmpty();
         mEpgDataAdapter.addAll(epg.getList());
@@ -792,14 +804,16 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     @Override
     public boolean fallbackToNextLiveSource(Channel channel) {
         LiveConfig config = LiveConfig.get();
-        List<Live> lives = config.getLives();
+        List<Live> lives = SensitiveContent.filterLives(config.getLives());
         if (channel == null || lives.size() <= 1) return false;
         Live current = config.getHome();
         mFailedLiveSources.add(current.getName());
         config.setKeep(channel);
+        boolean canKeep = channel.getGroup() != null && !channel.getGroup().isHidden()
+                && SensitiveContent.isGroupVisible(channel.getGroup()) && SensitiveContent.isChannelVisible(channel);
         for (Live item : lives) {
             if (item.getName().equals(current.getName()) || mFailedLiveSources.contains(item.getName())) continue;
-            item.keep(channel).save();
+            if (canKeep) item.keep(channel).save();
             setLive(item, true);
             return true;
         }

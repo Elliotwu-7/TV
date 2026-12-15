@@ -46,6 +46,11 @@ public class ScanActivity extends BaseActivity implements BarcodeCallback {
     }
 
     @Override
+    protected void initEvent() {
+        mBinding.back.setOnClickListener(v -> onBackInvoked());
+    }
+
+    @Override
     public void barcodeResult(BarcodeResult result) {
         if (!result.getText().startsWith("http")) return;
         setResult(RESULT_OK, new Intent().putExtra("address", result.getText()));

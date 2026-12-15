@@ -1,0 +1,13 @@
+{
+  "name": "z10-subscription-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Z10 BOX 实时订阅源管理后台与公开订阅接口服务（零依赖 Node.js 24）",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

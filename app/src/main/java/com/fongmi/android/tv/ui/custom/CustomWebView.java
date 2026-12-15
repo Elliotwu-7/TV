@@ -5,8 +5,11 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.net.Uri;
 import android.net.http.SslError;
+import android.os.Looper;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.webkit.CookieManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceRequest;
@@ -35,6 +38,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -43,15 +47,16 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private static final String TAG = CustomWebView.class.getSimpleName();
 
     private static final Pattern PLAYER = Pattern.compile("player.*https?://");
-    private static final String BLANK = "about:blank";
+    static final String BLANK = "about:blank";
+    static final int MAX_CHILDREN = 2;
     private static final int MAX_URLS = 5;
 
     private final AtomicReference<ParseCallback> callbackRef = new AtomicReference<>();
+    private final LifecycleGuard lifecycle = new LifecycleGuard();
     private LinkedHashSet<String> urls;
     private WebResourceResponse empty;
     private WebDialog dialog;
     private Runnable timer;
-    private boolean stopped;
     private boolean detect;
     private String click;
     private String from;
@@ -89,6 +94,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     public CustomWebView start(String key, String from, Map<String, String> headers, String url, String click, ParseCallback callback, boolean detect) {
+        if (lifecycle.isStopped()) return this;
         SpiderDebug.log(TAG, "key=%s, from=%s, click=%s, url=%s, headers=%s", key, from, click, url, headers);
         App.post(timer, Constant.TIMEOUT_PARSE_WEB);
         callbackRef.set(callback);
@@ -118,11 +124,12 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         return new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (lifecycle.isStopped()) return empty;
                 String url = request.getUrl().toString();
                 String host = request.getUrl().getHost();
                 if (TextUtils.isEmpty(host) || isAd(host)) return empty;
                 Map<String, String> headers = request.getRequestHeaders();
-                if (url.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
+                if (url.contains("/cdn-cgi/challenge-platform/")) App.post(() -> showDialog());
                 if (detect && PLAYER.matcher(url).find() && addUrl(url)) onParseAdd(headers, url);
                 else if (isVideoFormat(url)) onParseSuccess(headers, url);
                 return super.shouldInterceptRequest(view, request);
@@ -131,7 +138,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (url.equals(BLANK)) return;
+                if (lifecycle.isStopped() || BLANK.equals(url)) return;
                 evaluate(getScript(url), 0);
             }
 
@@ -154,10 +161,15 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     private void showDialog() {
-        if (dialog != null || App.activity() == null) return;
-        if (getParent() != null) ((ViewGroup) getParent()).removeView(this);
+        if (lifecycle.isStopped() || dialog != null || App.activity() == null) return;
+        detachFromParent();
         dialog = WebDialog.create(this).show();
         App.removeCallbacks(timer);
+    }
+
+    private void detachFromParent() {
+        ViewParent parent = getParent();
+        if (parent instanceof ViewGroup group) group.removeView(this);
     }
 
     private void hideDialog() {
@@ -178,7 +190,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     private void evaluate(List<String> script, int index) {
-        if (index >= script.size()) return;
+        if (lifecycle.isStopped() || index >= script.size()) return;
         String js = script.get(index);
         if (TextUtils.isEmpty(js)) {
             evaluate(script, index + 1);
@@ -204,30 +216,169 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     private void onParseAdd(Map<String, String> headers, String url) {
-        ParseCallback cb = callbackRef.get();
-        if (cb == null) return;
-        post(() -> CustomWebView.create(App.get()).start(key, from, headers, url, click, cb, false));
+        if (lifecycle.isStopped() || callbackRef.get() == null) return;
+        App.post(() -> {
+            if (!lifecycle.canAddChild()) return;
+            ParseCallback cb = callbackRef.get();
+            if (cb == null) return;
+            CustomWebView child = CustomWebView.create(App.get()).start(key, from, headers, url, click, cb, false);
+            if (!lifecycle.addChild(() -> child.stop(false))) child.stop(false);
+        });
     }
 
     private void onParseSuccess(Map<String, String> headers, String url) {
+        if (lifecycle.isStopped()) return;
         ParseCallback cb = callbackRef.getAndSet(null);
         if (cb != null) cb.onParseSuccess(headers, url, from);
-        post(() -> stop(false));
-    }
-
-    private void onParseError() {
-        ParseCallback cb = callbackRef.getAndSet(null);
-        if (cb != null) cb.onParseError();
+        App.post(() -> stop(false));
     }
 
     public void stop(boolean error) {
-        if (stopped) return;
-        stopped = true;
-        hideDialog();
-        stopLoading();
-        loadUrl(BLANK);
-        App.removeCallbacks(timer);
-        if (error) onParseError();
-        else callbackRef.set(null);
+        if (!lifecycle.markStopping()) return;
+        ParseCallback cb = error ? callbackRef.getAndSet(null) : null;
+        if (!error) callbackRef.set(null);
+        Runnable teardown = () -> {
+            lifecycle.teardown(webViewOps());
+            Log.i(TAG, "WebView stopped and destroyed (error=" + error + ")");
+            if (cb != null) cb.onParseError();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) teardown.run();
+        else App.post(teardown);
+    }
+
+    @Override
+    public void destroy() {
+        lifecycle.markDestroy(super::destroy);
+    }
+
+    private WebViewOps webViewOps() {
+        return new WebViewOps() {
+            @Override
+            public void removeCallbacks() {
+                App.removeCallbacks(timer);
+            }
+
+            @Override
+            public void hideDialog() {
+                CustomWebView.this.hideDialog();
+            }
+
+            @Override
+            public void detachFromParent() {
+                CustomWebView.this.detachFromParent();
+            }
+
+            @Override
+            public void clearClient() {
+                setWebViewClient(new WebViewClient());
+            }
+
+            @Override
+            public void stopLoading() {
+                CustomWebView.this.stopLoading();
+            }
+
+            @Override
+            public void loadBlank(String blankUrl) {
+                loadUrl(blankUrl);
+            }
+
+            @Override
+            public void clearHistory() {
+                CustomWebView.this.clearHistory();
+            }
+
+            @Override
+            public void removeAllViews() {
+                CustomWebView.this.removeAllViews();
+            }
+
+            @Override
+            public void pauseWebView() {
+                onPause();
+            }
+
+            @Override
+            public void destroyWebView() {
+                destroy();
+            }
+        };
+    }
+
+    interface WebViewOps {
+        void removeCallbacks();
+
+        void hideDialog();
+
+        void detachFromParent();
+
+        void clearClient();
+
+        void stopLoading();
+
+        void loadBlank(String blankUrl);
+
+        void clearHistory();
+
+        void removeAllViews();
+
+        void pauseWebView();
+
+        void destroyWebView();
+    }
+
+    static final class LifecycleGuard {
+
+        private final AtomicBoolean stopped = new AtomicBoolean();
+        private final List<Runnable> childTeardowns = new ArrayList<>();
+        private boolean tornDown;
+        private boolean destroyed;
+
+        boolean isStopped() {
+            return stopped.get();
+        }
+
+        boolean isDestroyed() {
+            return destroyed;
+        }
+
+        boolean markStopping() {
+            return stopped.compareAndSet(false, true);
+        }
+
+        boolean canAddChild() {
+            return !stopped.get() && childTeardowns.size() < MAX_CHILDREN;
+        }
+
+        boolean addChild(Runnable childTeardown) {
+            if (!canAddChild()) return false;
+            childTeardowns.add(childTeardown);
+            return true;
+        }
+
+        void teardown(WebViewOps ops) {
+            if (tornDown) return;
+            tornDown = true;
+            stopped.set(true);
+            List<Runnable> snapshot = new ArrayList<>(childTeardowns);
+            childTeardowns.clear();
+            for (Runnable child : snapshot) child.run();
+            ops.removeCallbacks();
+            ops.hideDialog();
+            ops.detachFromParent();
+            ops.clearClient();
+            ops.stopLoading();
+            ops.loadBlank(BLANK);
+            ops.clearHistory();
+            ops.removeAllViews();
+            ops.pauseWebView();
+            ops.destroyWebView();
+        }
+
+        void markDestroy(Runnable superDestroy) {
+            if (destroyed) return;
+            destroyed = true;
+            superDestroy.run();
+        }
     }
 }

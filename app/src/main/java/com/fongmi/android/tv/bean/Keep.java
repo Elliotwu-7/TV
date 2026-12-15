@@ -55,7 +55,8 @@ public class Keep implements Diffable<Keep> {
 
     public static boolean exist(String key) {
         Keep item = AppDatabase.get().getKeepDao().find(key);
-        return item != null && SensitiveContent.isRecordVisible(item.getSiteKey(), item.getSiteName(), item.getVodName());
+        if (item == null) return false;
+        return item.getType() == 1 ? SensitiveContent.isKeepVisible(item) : SensitiveContent.isRecordVisible(item.getSiteKey(), item.getSiteName(), item.getVodName());
     }
 
     public static void deleteAll() {
@@ -75,7 +76,7 @@ public class Keep implements Diffable<Keep> {
     }
 
     public static List<Keep> getLive() {
-        return AppDatabase.get().getKeepDao().getLive();
+        return AppDatabase.get().getKeepDao().getLive().stream().filter(SensitiveContent::isKeepVisible).toList();
     }
 
     public static void sync(List<Config> configs, List<Keep> targets) {

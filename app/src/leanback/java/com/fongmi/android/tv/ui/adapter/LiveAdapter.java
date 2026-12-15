@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.fongmi.android.tv.api.config.LiveConfig;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.databinding.AdapterLiveBinding;
+import com.fongmi.android.tv.utils.SensitiveContent;
 
 import java.util.List;
 
@@ -21,7 +22,7 @@ public class LiveAdapter extends RecyclerView.Adapter<LiveAdapter.ViewHolder> {
 
     public LiveAdapter(OnClickListener listener) {
         this.listener = listener;
-        this.mItems = LiveConfig.get().getLives();
+        this.mItems = SensitiveContent.filterLives(LiveConfig.get().getLives());
     }
 
     public interface OnClickListener {

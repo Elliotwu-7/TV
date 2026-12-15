@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Z10 BOX 订阅源管理台</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #121826;
+      --panel-2: #182133;
+      --border: #25324a;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --purple: #a855f7;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top right, #162238 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      padding: 8px 14px;
+      border-radius: 8px;
+      transition: all .15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); background: #1e2a40; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: transparent; color: #fff; }
+    button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+    button.success { background: rgba(34, 197, 94, .16); border-color: rgba(34, 197, 94, .45); color: #86efac; }
+    button.warn { background: rgba(245, 158, 11, .16); border-color: rgba(245, 158, 11, .45); color: #fcd34d; }
+    button.danger { background: rgba(239, 68, 68, .15); border-color: rgba(239, 68, 68, .45); color: #fca5a5; }
+    button.sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+    button.icon-btn { padding: 5px 8px; min-width: 30px; justify-content: center; }
+
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
+      width: 100%;
+      background: #0d1320;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56, 189, 248, .15); }
+
+    .hidden { display: none !important; }
+
+    /* Login */
+    .login-wrap {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, .45);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand-logo {
+      width: 40px; height: 40px; border-radius: 10px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 16px;
+    }
+    .brand h1 { margin: 0; font-size: 18px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .login-err { color: #fca5a5; font-size: 12px; min-height: 18px; margin-bottom: 10px; }
+
+    /* Main Shell */
+    .shell { max-width: 1360px; margin: 0 auto; padding: 20px 24px 48px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 16px; margin-bottom: 20px;
+    }
+    .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .stat-value { font-size: 22px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+    .stat-sub { font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 4px; }
+
+    .sub-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .sub-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .url-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: #0d1320; border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 12px;
+    }
+    .url-pill code { color: #7dd3fc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .tabs {
+      display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .tab {
+      border: none; background: transparent; border-bottom: 2px solid transparent;
+      border-radius: 0; padding: 10px 16px; color: var(--muted); font-size: 14px;
+    }
+    .tab:hover { background: transparent; color: var(--text); }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .search-input { width: 220px !important; }
+
+    .table-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; min-width: 960px; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid rgba(37, 50, 74, .65); vertical-align: middle; font-size: 13px; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; background: rgba(24, 33, 51, .6); }
+    tr:last-child td { border-bottom: none; }
+    tr.dragging { opacity: .45; background: #1e293b; }
+    tr.drag-over { outline: 2px dashed var(--accent); }
+    tr.row-disabled { opacity: .55; }
+
+    .drag-handle { cursor: grab; color: var(--muted); user-select: none; font-size: 15px; }
+    .source-name { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .source-url { font-size: 12px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; word-break: break-all; max-width: 360px; margin-top: 3px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      border: 1px solid transparent; white-space: nowrap;
+    }
+    .badge.ok { background: rgba(34, 197, 94, .14); color: #86efac; border-color: rgba(34, 197, 94, .35); }
+    .badge.slow { background: rgba(245, 158, 11, .14); color: #fcd34d; border-color: rgba(245, 158, 11, .35); }
+    .badge.dead { background: rgba(239, 68, 68, .15); color: #fca5a5; border-color: rgba(239, 68, 68, .35); }
+    .badge.idle { background: rgba(148, 163, 184, .12); color: var(--muted); border-color: var(--border); }
+    .badge.default { background: rgba(56, 189, 248, .18); color: #7dd3fc; border-color: rgba(56, 189, 248, .45); }
+    .badge.sensitive { background: rgba(168, 85, 247, .16); color: #d8b4fe; border-color: rgba(168, 85, 247, .4); }
+
+    .probe-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+    /* Switch */
+    .switch { position: relative; display: inline-block; width: 38px; height: 22px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; background: #2b3850; border-radius: 999px; transition: .2s; cursor: pointer;
+    }
+    .slider:before {
+      content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
+      background: #fff; border-radius: 50%; transition: .2s;
+    }
+    .switch input:checked + .slider { background: #16a34a; }
+    .switch input:checked + .slider:before { transform: translateX(16px); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, .68);
+      display: grid; place-items: center; padding: 18px; z-index: 100;
+    }
+    .modal {
+      width: 100%; max-width: 620px; max-height: 90vh; overflow-y: auto;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px; box-shadow: 0 24px 60px rgba(0, 0, 0, .6);
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .modal-head h3 { margin: 0; font-size: 16px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-grid .full { grid-column: 1 / -1; }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+    .check-row { display: flex; gap: 18px; flex-wrap: wrap; padding-top: 4px; }
+    .check-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); cursor: pointer; }
+    .check-row input { width: auto; }
+
+    .code-area { font-family: ui-monospace, Menlo, monospace; font-size: 12px; min-height: 220px; line-height: 1.5; }
+    .panel-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; margin-bottom: 16px;
+    }
+    .panel-box h3 { margin: 0 0 12px; font-size: 15px; }
+
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 200;
+      background: #1e293b; border: 1px solid var(--accent); color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.45);
+      opacity: 0; transform: translateY(10px); transition: all .2s ease; pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    pre.preview-json {
+      background: #080d17; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; overflow: auto; max-height: 60vh; font-size: 12px; color: #93c5fd;
+    }
+  </style>
+</head>
+<body>
+  <!-- Login View -->
+  <div id="loginView" class="login-wrap hidden">
+    <form id="loginForm" class="login-card">
+      <div class="brand">
+        <div class="brand-logo">Z10</div>
+        <div>
+          <h1>Z10 BOX 订阅源管理台</h1>
+          <p>实时维护车机点播源、直播源与测活测速</p>
+        </div>
+      </div>
+      <div class="field">
+        <label>管理员账号</label>
+        <input id="loginUser" type="text" value="admin" autocomplete="username" required />
+      </div>
+      <div class="field">
+        <label>管理员密码</label>
+        <input id="loginPass" type="password" placeholder="请输入密码（默认 z10box2026）" autocomplete="current-password" required />
+      </div>
+      <div id="loginErr" class="login-err"></div>
+      <button type="submit" class="primary" style="width:100%; justify-content:center; padding:10px;">登录管理台</button>
+    </form>
+  </div>
+
+  <!-- App View -->
+  <div id="appView" class="shell hidden">
+    <div class="topbar">
+      <div class="brand" style="margin:0;">
+        <div class="brand-logo">Z10</div>
+        <div>
+          <h1>Z10 BOX 订阅源管理台</h1>
+          <p id="subUpdatedText">实时热更新 · 修改后车机无需发版即可生效</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button id="btnPreviewVod" class="sm">预览点播 JSON</button>
+        <button id="btnPreviewLive" class="sm">预览直播 JSON</button>
+        <button id="btnRefreshState" class="sm">刷新数据</button>
+        <button id="btnLogout" class="sm danger">退出登录</button>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">订阅版本</div>
+        <div class="stat-value"><span id="statVersion">v1</span></div>
+        <div class="stat-sub" id="statVersionSub">点播 v1 · 直播 v1</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">当前默认首选点播源</div>
+        <div class="stat-value" style="font-size:18px;" id="statDefaultHome">-</div>
+        <div class="stat-sub" id="statDefaultLive">默认直播: -</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">点播源健康度</div>
+        <div class="stat-value"><span id="statVodEnabled">0</span> <span style="font-size:13px;color:var(--muted);">启用</span></div>
+        <div class="stat-sub" id="statVodHealth">尚未执行测活</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">直播源数量</div>
+        <div class="stat-value"><span id="statLiveEnabled">0</span> <span style="font-size:13px;color:var(--muted);">启用</span></div>
+        <div class="stat-sub" id="statLiveHealth">点击直播源页签可一键测活</div>
+      </div>
+    </div>
+
+    <div class="sub-bar">
+      <div class="sub-links">
+        <span style="font-size:12px;color:var(--muted);">车机接入地址：</span>
+        <div class="url-pill">
+          <span>根地址</span>
+          <code id="epBase">-</code>
+          <button class="sm" data-copy="base">复制</button>
+        </div>
+        <div class="url-pill">
+          <span>点播订阅</span>
+          <code id="epVod">-</code>
+          <button class="sm" data-copy="vod">复制</button>
+        </div>
+        <div class="url-pill">
+          <span>直播订阅</span>
+          <code id="epLive">-</code>
+          <button class="sm" data-copy="live">复制</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="vod">点播源管理</button>
+      <button class="tab" data-tab="live">直播源管理</button>
+      <button class="tab" data-tab="extras">解析与去广告规则</button>
+      <button class="tab" data-tab="history">版本回滚与安全设置</button>
+    </div>
+
+    <!-- VOD Tab -->
+    <section id="tab-vod">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button id="btnAddVod" class="primary">+ 新增点播源</button>
+          <button id="btnImportVod">导入 TVBox JSON</button>
+          <button id="btnProbeAllVod" class="success">一键测活与测速</button>
+          <button id="btnSortSpeed" class="warn">按速度自动重排</button>
+          <button id="btnDisableDead" class="danger">一键停用死源</button>
+        </div>
+        <div class="toolbar-group">
+          <input id="vodSearch" class="search-input" type="text" placeholder="搜索源名称 / API..." />
+          <select id="vodFilter" style="width:130px;">
+            <option value="all">全部状态</option>
+            <option value="enabled">仅启用</option>
+            <option value="dead">仅失效</option>
+            <option value="sensitive">敏感隐藏</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:44px;">排序</th>
+              <th style="width:52px;">首选</th>
+              <th>名称与接口地址</th>
+              <th style="width:220px;">测活与速率</th>
+              <th style="width:74px;">启用</th>
+              <th style="width:230px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="vodTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Live Tab -->
+    <section id="tab-live" class="hidden">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <button id="btnAddLive" class="primary">+ 新增直播源</button>
+          <button id="btnProbeAllLive" class="success">一键测活全部直播源</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:70px;">排序</th>
+              <th style="width:52px;">首选</th>
+              <th>直播源名称与地址</th>
+              <th style="width:220px;">测活状态</th>
+              <th style="width:74px;">启用</th>
+              <th style="width:200px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="liveTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Extras Tab -->
+    <section id="tab-extras" class="hidden">
+      <div class="panel-box">
+        <h3>视频解析器（parses）</h3>
+        <textarea id="parsesEditor" class="code-area"></textarea>
+      </div>
+      <div class="panel-box">
+        <h3>去广告与嗅探规则（rules）</h3>
+        <textarea id="rulesEditor" class="code-area"></textarea>
+      </div>
+      <button id="btnSaveExtras" class="primary">保存解析与规则并发布新版本</button>
+    </section>
+
+    <!-- History & Settings Tab -->
+    <section id="tab-history" class="hidden">
+      <div class="panel-box">
+        <h3>Z10 BOX 车机实时接入说明</h3>
+        <p style="font-size:13px;color:var(--muted);line-height:1.7;margin:0;">
+          1. 在 Z10 BOX 车机端进入 <b>设置 → 订阅源管理</b>，填写上方 <b>根地址</b>（如 <code>https://sub.yourdomain.com</code>）并点击「保存并立即同步」。<br/>
+          2. 之后每次在本管理台修改源、停用死源或切换默认首选源后，版本号与 ETag 自动递增；车机启动时会在后台零感知增量拉取并自动刷新首页，断网或服务不可达时自动回退本地缓存与内置源。
+        </p>
+      </div>
+      <div class="panel-box">
+        <h3>发布历史与一键回滚</h3>
+        <div class="table-wrap">
+          <table style="min-width:680px;">
+            <thead>
+              <tr>
+                <th>版本</th>
+                <th>变更说明</th>
+                <th>默认首源</th>
+                <th>源数量</th>
+                <th>保存时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel-box">
+        <h3>修改管理员密码</h3>
+        <form id="passForm" class="form-grid" style="max-width:520px;">
+          <div>
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;">当前密码</label>
+            <input id="oldPass" type="password" required />
+          </div>
+          <div>
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;">新密码（至少 6 位）</label>
+            <input id="newPass" type="password" minlength="6" required />
+          </div>
+          <div class="full">
+            <button type="submit" class="primary">更新密码</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modalTitle">编辑</h3>
+        <button id="modalClose" class="sm">关闭</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let state = null;
+    let dragVodId = null;
+
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function fmtTime(ts) {
+      if (!ts) return '-';
+      const d = new Date(ts);
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function api(url, opts = {}) {
+      const resp = await fetch(url, {
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+        ...opts
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 401) {
+        showLogin();
+        throw new Error(data.error || '请重新登录');
+      }
+      if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      return data;
+    }
+
+    function showLogin() {
+      $('loginView').classList.remove('hidden');
+      $('appView').classList.add('hidden');
+    }
+
+    function showApp() {
+      $('loginView').classList.add('hidden');
+      $('appView').classList.remove('hidden');
+    }
+
+    function openModal(title, html) {
+      $('modalTitle').textContent = title;
+      $('modalBody').innerHTML = html;
+      $('modalBackdrop').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      $('modalBackdrop').classList.add('hidden');
+    }
+
+    async function loadState() {
+      state = await api('/api/admin/state');
+      renderAll();
+    }
+
+    function renderAll() {
+      if (!state) return;
+      $('statVersion').textContent = `v${state.version}`;
+      $('statVersionSub').textContent = `点播 v${state.vodVersion} · 直播 v${state.liveVersion}`;
+      $('subUpdatedText').textContent = `最近发布：${fmtTime(state.updatedAt)} · 修改后车机无需发版即可实时生效`;
+      $('statDefaultHome').textContent = state.defaultHome || '未指定';
+      $('statDefaultLive').textContent = `默认直播: ${state.defaultLive || '未指定'}`;
+
+      const enabledVods = state.vodSites.filter(s => s.enabled && !s.sensitive);
+      const healthy = enabledVods.filter(s => s.lastProbe?.status === 'healthy').length;
+      const slow = enabledVods.filter(s => s.lastProbe?.status === 'slow').length;
+      const dead = state.vodSites.filter(s => s.lastProbe?.status === 'dead').length;
+      $('statVodEnabled').textContent = enabledVods.length;
+      $('statVodHealth').textContent = (healthy + slow + dead) > 0
+        ? `健康 ${healthy} · 偏慢 ${slow} · 失效 ${dead}`
+        : `共 ${state.vodSites.length} 条源（点击一键测活检查）`;
+
+      const enabledLives = state.liveSources.filter(l => l.enabled);
+      $('statLiveEnabled').textContent = enabledLives.length;
+      const liveOk = enabledLives.filter(l => l.lastProbe?.status === 'healthy').length;
+      $('statLiveHealth').textContent = enabledLives.some(l => l.lastProbe)
+        ? `可用 ${liveOk} / ${enabledLives.length}`
+        : `共 ${state.liveSources.length} 条直播列表`;
+
+      $('epBase').textContent = state.endpoints.base;
+      $('epVod').textContent = state.endpoints.vod;
+      $('epLive').textContent = state.endpoints.live;
+
+      renderVodTable();
+      renderLiveTable();
+      $('parsesEditor').value = JSON.stringify(state.parses || [], null, 2);
+      $('rulesEditor').value = JSON.stringify(state.rules || [], null, 2);
+      renderHistoryTable();
+    }
+
+    function probeBadge(p) {
+      if (!p) return `<span class="badge idle">未检测</span>`;
+      if (p.status === 'healthy') {
+        const speed = p.tsSpeedKbps != null ? `${p.tsSpeedKbps} KB/s` : '';
+        return `<span class="badge ok">健康 ${speed}</span><div class="probe-meta">列表 ${p.listMs ?? '-'}ms · m3u8 ${p.m3u8Ms ?? '-'}ms · ${esc(p.ip || '')}</div>`;
+      }
+      if (p.status === 'slow') {
+        return `<span class="badge slow">偏慢</span><div class="probe-meta">${esc(p.message)} · 列表 ${p.listMs ?? '-'}ms</div>`;
+      }
+      return `<span class="badge dead">失效</span><div class="probe-meta">${esc(p.message || '不可达')}</div>`;
+    }
+
+    function renderVodTable() {
+      const q = $('vodSearch').value.trim().toLowerCase();
+      const filter = $('vodFilter').value;
+      const rows = state.vodSites.filter(s => {
+        if (q && !(s.name.toLowerCase().includes(q) || s.api.toLowerCase().includes(q) || s.key.toLowerCase().includes(q))) return false;
+        if (filter === 'enabled' && !s.enabled) return false;
+        if (filter === 'dead' && s.lastProbe?.status !== 'dead') return false;
+        if (filter === 'sensitive' && !s.sensitive) return false;
+        return true;
+      });
+
+      const tbody = $('vodTableBody');
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px;">暂无匹配的点播源</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map(s => {
+        const isDef = s.key === state.defaultHome;
+        return `
+          <tr draggable="true" data-vod-id="${esc(s.id)}" class="${s.enabled ? '' : 'row-disabled'}">
+            <td>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <span class="drag-handle" title="拖拽排序">⋮⋮</span>
+                <button class="icon-btn sm" data-move-vod="${esc(s.id)}" data-dir="-1" title="上移">↑</button>
+                <button class="icon-btn sm" data-move-vod="${esc(s.id)}" data-dir="1" title="下移">↓</button>
+              </div>
+            </td>
+            <td>
+              <button class="icon-btn sm ${isDef ? 'primary' : ''}" data-default-vod="${esc(s.id)}" title="设为默认首源">${isDef ? '★' : '☆'}</button>
+            </td>
+            <td>
+              <div class="source-name">
+                <span>${esc(s.name)}</span>
+                <span class="badge idle">type:${s.type}</span>
+                ${isDef ? '<span class="badge default">默认首选</span>' : ''}
+                ${s.sensitive ? '<span class="badge sensitive">敏感隐藏</span>' : ''}
+              </div>
+              <div class="source-url">${esc(s.api)}</div>
+              ${s.note ? `<div class="probe-meta">${esc(s.note)}</div>` : ''}
+            </td>
+            <td>${probeBadge(s.lastProbe)}</td>
+            <td>
+              <label class="switch">
+                <input type="checkbox" data-toggle-vod="${esc(s.id)}" ${s.enabled ? 'checked' : ''} />
+                <span class="slider"></span>
+              </label>
+            </td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="sm success" data-probe-vod="${esc(s.id)}">测活</button>
+                <button class="sm" data-edit-vod="${esc(s.id)}">编辑</button>
+                <button class="sm danger" data-del-vod="${esc(s.id)}">删除</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('tr[data-vod-id]').forEach(tr => {
+        tr.addEventListener('dragstart', () => { dragVodId = tr.dataset.vodId; tr.classList.add('dragging'); });
+        tr.addEventListener('dragend', () => { tr.classList.remove('dragging'); tbody.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over')); });
+        tr.addEventListener('dragover', e => { e.preventDefault(); tr.classList.add('drag-over'); });
+        tr.addEventListener('dragleave', () => tr.classList.remove('drag-over'));
+        tr.addEventListener('drop', async e => {
+          e.preventDefault();
+          tr.classList.remove('drag-over');
+          const targetId = tr.dataset.vodId;
+          if (!dragVodId || dragVodId === targetId) return;
+          const ids = state.vodSites.map(x => x.id);
+          const from = ids.indexOf(dragVodId);
+          const to = ids.indexOf(targetId);
+          if (from < 0 || to < 0) return;
+          ids.splice(to, 0, ids.splice(from, 1)[0]);
+          const res = await api('/api/admin/vod/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
+          state = res.state;
+          renderAll();
+          toast('排序已保存并发布');
+        });
+      });
+    }
+
+    function renderLiveTable() {
+      const tbody = $('liveTableBody');
+      if (!state.liveSources.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px;">暂无直播源</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = state.liveSources.map(l => {
+        const isDef = l.name === state.defaultLive;
+        const p = l.lastProbe;
+        const badge = !p ? `<span class="badge idle">未检测</span>`
+          : p.status === 'healthy' ? `<span class="badge ok">可用 (${p.latencyMs}ms)</span><div class="probe-meta">${esc(p.message)}</div>`
+          : p.status === 'slow' ? `<span class="badge slow">偏慢 (${p.latencyMs}ms)</span><div class="probe-meta">${esc(p.message)}</div>`
+          : `<span class="badge dead">失效</span><div class="probe-meta">${esc(p.message)}</div>`;
+        return `
+          <tr class="${l.enabled ? '' : 'row-disabled'}">
+            <td>
+              <div style="display:flex;gap:4px;">
+                <button class="icon-btn sm" data-move-live="${esc(l.id)}" data-dir="-1">↑</button>
+                <button class="icon-btn sm" data-move-live="${esc(l.id)}" data-dir="1">↓</button>
+              </div>
+            </td>
+            <td>
+              <button class="icon-btn sm ${isDef ? 'primary' : ''}" data-default-live="${esc(l.id)}">${isDef ? '★' : '☆'}</button>
+            </td>
+            <td>
+              <div class="source-name">
+                <span>${esc(l.name)}</span>
+                ${isDef ? '<span class="badge default">默认直播</span>' : ''}
+              </div>
+              <div class="source-url">${esc(l.url)}</div>
+              ${l.ua ? `<div class="probe-meta">UA: ${esc(l.ua)}</div>` : ''}
+            </td>
+            <td>${badge}</td>
+            <td>
+              <label class="switch">
+                <input type="checkbox" data-toggle-live="${esc(l.id)}" ${l.enabled ? 'checked' : ''} />
+                <span class="slider"></span>
+              </label>
+            </td>
+            <td>
+              <div style="display:flex;gap:6px;">
+                <button class="sm success" data-probe-live="${esc(l.id)}">测活</button>
+                <button class="sm" data-edit-live="${esc(l.id)}">编辑</button>
+                <button class="sm danger" data-del-live="${esc(l.id)}">删除</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderHistoryTable() {
+      const tbody = $('historyTableBody');
+      const items = state.history || [];
+      if (!items.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">暂无历史快照，每次修改都会自动备份</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = items.map(h => `
+        <tr>
+          <td><span class="badge default">v${h.version}</span></td>
+          <td>${esc(h.reason)}</td>
+          <td>${esc(h.defaultHome || '-')}</td>
+          <td>点播 ${h.vodCount} · 直播 ${h.liveCount}</td>
+          <td>${fmtTime(h.updatedAt)}</td>
+          <td><button class="sm warn" data-rollback="${h.version}">回滚到此版本</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function openVodModal(site = null) {
+      openModal(site ? `编辑点播源：${site.name}` : '新增点播源', `
+        <form id="vodForm" class="form-grid">
+          <div>
+            <label>显示名称 *</label>
+            <input name="name" type="text" value="${esc(site?.name || '')}" placeholder="如：360资源" required />
+          </div>
+          <div>
+            <label>Key（唯一标识，留空同名称）</label>
+            <input name="key" type="text" value="${esc(site?.key || '')}" placeholder="如：360资源" />
+          </div>
+          <div class="full">
+            <label>接口 API 地址 *</label>
+            <input name="api" type="text" value="${esc(site?.api || '')}" placeholder="https://360zy.com/api.php/provide/vod/" required />
+          </div>
+          <div>
+            <label>源类型</label>
+            <select name="type">
+              <option value="1" ${(site?.type ?? 1) === 1 ? 'selected' : ''}>1 - 苹果 CMS JSON 直连（推荐）</option>
+              <option value="0" ${site?.type === 0 ? 'selected' : ''}>0 - 苹果 CMS XML</option>
+              <option value="4" ${site?.type === 4 ? 'selected' : ''}>4 - 远程聚合接口</option>
+            </select>
+          </div>
+          <div>
+            <label>备注</label>
+            <input name="note" type="text" value="${esc(site?.note || '')}" placeholder="可选备注" />
+          </div>
+          <div class="full">
+            <label>精选分类列表（逗号分隔，留空则显示全部非敏感分类）</label>
+            <textarea name="categories" rows="3" placeholder="国产剧,动作片,喜剧片,爱情片,科幻片...">${esc((site?.categories || []).join(','))}</textarea>
+          </div>
+          <div class="full check-row">
+            <label><input type="checkbox" name="enabled" ${(site?.enabled ?? true) ? 'checked' : ''} /> 启用下发</label>
+            <label><input type="checkbox" name="searchable" ${(site?.searchable ?? 1) ? 'checked' : ''} /> 允许搜索</label>
+            <label><input type="checkbox" name="quickSearch" ${(site?.quickSearch ?? 1) ? 'checked' : ''} /> 参与快搜</label>
+            <label><input type="checkbox" name="sensitive" ${site?.sensitive ? 'checked' : ''} /> 敏感隐藏源</label>
+          </div>
+          <div class="full modal-foot">
+            <button type="button" onclick="closeModal()">取消</button>
+            <button type="submit" class="primary">保存并实时生效</button>
+          </div>
+        </form>
+      `);
+
+      $('vodForm').onsubmit = async e => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const payload = {
+          name: fd.get('name'),
+          key: fd.get('key') || fd.get('name'),
+          api: fd.get('api'),
+          type: Number(fd.get('type')),
+          note: fd.get('note'),
+          categories: fd.get('categories'),
+          enabled: fd.get('enabled') === 'on',
+          searchable: fd.get('searchable') === 'on',
+          quickSearch: fd.get('quickSearch') === 'on',
+          sensitive: fd.get('sensitive') === 'on'
+        };
+        try {
+          const res = site
+            ? await api(`/api/admin/vod/${encodeURIComponent(site.id)}`, { method: 'PUT', body: JSON.stringify(payload) })
+            : await api('/api/admin/vod', { method: 'POST', body: JSON.stringify(payload) });
+          state = res.state;
+          renderAll();
+          closeModal();
+          toast(site ? '点播源已更新并发布' : '点播源已添加并发布');
+        } catch (err) {
+          toast(err.message);
+        }
+      };
+    }
+
+    function openLiveModal(live = null) {
+      openModal(live ? `编辑直播源：${live.name}` : '新增直播源', `
+        <form id="liveForm" class="form-grid">
+          <div class="full">
+            <label>直播源名称 *</label>
+            <input name="name" type="text" value="${esc(live?.name || '')}" placeholder="如：央视卫视高清" required />
+          </div>
+          <div class="full">
+            <label>主订阅地址（M3U / TXT）*</label>
+            <input name="url" type="text" value="${esc(live?.url || '')}" placeholder="https://example.com/iptv.m3u" required />
+          </div>
+          <div class="full">
+            <label>备用镜像地址（每行一个，可选）</label>
+            <textarea name="mirrors" rows="3">${esc((live?.mirrors || []).join('\n'))}</textarea>
+          </div>
+          <div>
+            <label>自定义 User-Agent（可选）</label>
+            <input name="ua" type="text" value="${esc(live?.ua || '')}" placeholder="okhttp/4.9.1" />
+          </div>
+          <div>
+            <label>EPG 节目单地址（可选）</label>
+            <input name="epg" type="text" value="${esc(live?.epg || '')}" />
+          </div>
+          <div class="full check-row">
+            <label><input type="checkbox" name="enabled" ${(live?.enabled ?? true) ? 'checked' : ''} /> 启用下发</label>
+          </div>
+          <div class="full modal-foot">
+            <button type="button" onclick="closeModal()">取消</button>
+            <button type="submit" class="primary">保存并实时生效</button>
+          </div>
+        </form>
+      `);
+      $('liveForm').onsubmit = async e => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const payload = {
+          name: fd.get('name'),
+          url: fd.get('url'),
+          mirrors: fd.get('mirrors'),
+          ua: fd.get('ua'),
+          epg: fd.get('epg'),
+          enabled: fd.get('enabled') === 'on'
+        };
+        try {
+          const res = live
+            ? await api(`/api/admin/live/${encodeURIComponent(live.id)}`, { method: 'PUT', body: JSON.stringify(payload) })
+            : await api('/api/admin/live', { method: 'POST', body: JSON.stringify(payload) });
+          state = res.state;
+          renderAll();
+          closeModal();
+          toast(live ? '直播源已更新' : '直播源已添加');
+        } catch (err) {
+          toast(err.message);
+        }
+      };
+    }
+
+    function openImportModal() {
+      openModal('批量导入 TVBox 点播源 JSON', `
+        <form id="importForm">
+          <div class="field">
+            <label>粘贴完整 TVBox JSON（含 sites 数组）或纯 sites 数组（自动跳过不兼容 x86_64 的 type=3 爬虫）</label>
+            <textarea name="payload" class="code-area" placeholder='{"sites":[{"key":"新源","name":"新源","type":1,"api":"https://..."}]}' required></textarea>
+          </div>
+          <div class="check-row" style="margin-bottom:12px;">
+            <label><input type="checkbox" name="replace" /> 覆盖当前全部点播源（不勾选则追加去重）</label>
+          </div>
+          <div class="modal-foot">
+            <button type="button" onclick="closeModal()">取消</button>
+            <button type="submit" class="primary">开始导入</button>
+          </div>
+        </form>
+      `);
+      $('importForm').onsubmit = async e => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          const res = await api('/api/admin/vod/import', {
+            method: 'POST',
+            body: JSON.stringify({ payload: fd.get('payload'), replace: fd.get('replace') === 'on' })
+          });
+          state = res.state;
+          renderAll();
+          closeModal();
+          toast(`成功导入 ${res.importedCount} 条点播源`);
+        } catch (err) {
+          toast(err.message);
+        }
+      };
+    }
+
+    // Event bindings
+    $('loginForm').onsubmit = async e => {
+      e.preventDefault();
+      $('loginErr').textContent = '';
+      try {
+        await api('/api/admin/login', {
+          method: 'POST',
+          body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value })
+        });
+        showApp();
+        await loadState();
+        toast('登录成功');
+      } catch (err) {
+        $('loginErr').textContent = err.message;
+      }
+    };
+
+    $('btnLogout').onclick = async () => {
+      await api('/api/admin/logout', { method: 'POST' });
+      showLogin();
+    };
+
+    $('btnRefreshState').onclick = async () => { await loadState(); toast('已刷新最新数据'); };
+    $('btnAddVod').onclick = () => openVodModal();
+    $('btnImportVod').onclick = () => openImportModal();
+    $('btnAddLive').onclick = () => openLiveModal();
+    $('modalClose').onclick = closeModal;
+    $('modalBackdrop').onclick = e => { if (e.target === $('modalBackdrop')) closeModal(); };
+    $('vodSearch').oninput = renderVodTable;
+    $('vodFilter').onchange = renderVodTable;
+
+    $('btnPreviewVod').onclick = async () => {
+      const data = await fetch('/api/sub/vod.json').then(r => r.json());
+      openModal('公开点播订阅 JSON (/api/sub/vod.json)', `<pre class="preview-json">${esc(JSON.stringify(data, null, 2))}</pre>`);
+    };
+    $('btnPreviewLive').onclick = async () => {
+      const data = await fetch('/api/sub/live.json').then(r => r.json());
+      openModal('公开直播订阅 JSON (/api/sub/live.json)', `<pre class="preview-json">${esc(JSON.stringify(data, null, 2))}</pre>`);
+    };
+
+    $('btnProbeAllVod').onclick = async e => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '并发测活测速中...';
+      try {
+        const res = await api('/api/admin/vod/probe', { method: 'POST', body: JSON.stringify({}) });
+        state = res.state;
+        renderAll();
+        const ok = res.results.filter(r => r.status === 'healthy').length;
+        const dead = res.results.filter(r => r.status === 'dead').length;
+        toast(`测活完成：健康 ${ok}，失效 ${dead}`);
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '一键测活与测速';
+      }
+    };
+
+    $('btnSortSpeed').onclick = async () => {
+      const res = await api('/api/admin/vod/sort-by-speed', { method: 'POST', body: '{}' });
+      state = res.state;
+      renderAll();
+      toast('已按速度重排并更新默认首源');
+    };
+
+    $('btnDisableDead').onclick = async () => {
+      const res = await api('/api/admin/vod/disable-dead', { method: 'POST', body: '{}' });
+      state = res.state;
+      renderAll();
+      toast(res.disabledCount > 0 ? `已停用 ${res.disabledCount} 条失效点播源` : '没有需要停用的失效源');
+    };
+
+    $('btnProbeAllLive').onclick = async e => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '测活中...';
+      try {
+        const res = await api('/api/admin/live/probe', { method: 'POST', body: '{}' });
+        state = res.state;
+        renderAll();
+        toast('直播源测活完成');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '一键测活全部直播源';
+      }
+    };
+
+    $('btnSaveExtras').onclick = async () => {
+      try {
+        const parses = JSON.parse($('parsesEditor').value);
+        const rules = JSON.parse($('rulesEditor').value);
+        const res = await api('/api/admin/extras', { method: 'PUT', body: JSON.stringify({ parses, rules }) });
+        state = res.state;
+        renderAll();
+        toast('解析与规则已保存并发布');
+      } catch (err) {
+        toast(`JSON 校验失败: ${err.message}`);
+      }
+    };
+
+    $('passForm').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/password', {
+          method: 'POST',
+          body: JSON.stringify({ currentPassword: $('oldPass').value, newPassword: $('newPass').value })
+        });
+        e.target.reset();
+        toast('管理员密码已更新');
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        ['vod', 'live', 'extras', 'history'].forEach(t => {
+          $(`tab-${t}`).classList.toggle('hidden', t !== btn.dataset.tab);
+        });
+      };
+    });
+
+    document.addEventListener('click', async e => {
+      const copyBtn = e.target.closest('[data-copy]');
+      if (copyBtn && state) {
+        const text = state.endpoints[copyBtn.dataset.copy];
+        await navigator.clipboard.writeText(text).catch(() => {});
+        toast(`已复制：${text}`);
+        return;
+      }
+
+      const defVod = e.target.closest('[data-default-vod]');
+      if (defVod) {
+        const res = await api('/api/admin/vod/default', { method: 'POST', body: JSON.stringify({ id: defVod.dataset.defaultVod }) });
+        state = res.state; renderAll(); toast('已设为默认首选点播源'); return;
+      }
+
+      const moveVod = e.target.closest('[data-move-vod]');
+      if (moveVod) {
+        const id = moveVod.dataset.moveVod;
+        const dir = Number(moveVod.dataset.dir);
+        const ids = state.vodSites.map(x => x.id);
+        const idx = ids.indexOf(id);
+        const next = idx + dir;
+        if (idx < 0 || next < 0 || next >= ids.length) return;
+        [ids[idx], ids[next]] = [ids[next], ids[idx]];
+        const res = await api('/api/admin/vod/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
+        state = res.state; renderAll(); toast('排序已更新'); return;
+      }
+
+      const probeVod = e.target.closest('[data-probe-vod]');
+      if (probeVod) {
+        probeVod.disabled = true; probeVod.textContent = '测活中';
+        try {
+          const res = await api('/api/admin/vod/probe', { method: 'POST', body: JSON.stringify({ ids: [probeVod.dataset.probeVod] }) });
+          state = res.state; renderAll();
+          const r = res.results[0];
+          toast(`${r.name}: ${r.message}`);
+        } finally { probeVod.disabled = false; }
+        return;
+      }
+
+      const editVod = e.target.closest('[data-edit-vod]');
+      if (editVod) {
+        const s = state.vodSites.find(x => x.id === editVod.dataset.editVod);
+        if (s) openVodModal(s);
+        return;
+      }
+
+      const delVod = e.target.closest('[data-del-vod]');
+      if (delVod) {
+        const s = state.vodSites.find(x => x.id === delVod.dataset.delVod);
+        if (s && confirm(`确定删除点播源「${s.name}」吗？`)) {
+          const res = await api(`/api/admin/vod/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+          state = res.state; renderAll(); toast('已删除点播源');
+        }
+        return;
+      }
+
+      const defLive = e.target.closest('[data-default-live]');
+      if (defLive) {
+        const res = await api('/api/admin/live/default', { method: 'POST', body: JSON.stringify({ id: defLive.dataset.defaultLive }) });
+        state = res.state; renderAll(); toast('已设为默认直播源'); return;
+      }
+
+      const moveLive = e.target.closest('[data-move-live]');
+      if (moveLive) {
+        const id = moveLive.dataset.moveLive;
+        const dir = Number(moveLive.dataset.dir);
+        const ids = state.liveSources.map(x => x.id);
+        const idx = ids.indexOf(id);
+        const next = idx + dir;
+        if (idx < 0 || next < 0 || next >= ids.length) return;
+        [ids[idx], ids[next]] = [ids[next], ids[idx]];
+        const res = await api('/api/admin/live/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
+        state = res.state; renderAll(); toast('直播排序已更新'); return;
+      }
+
+      const probeLive = e.target.closest('[data-probe-live]');
+      if (probeLive) {
+        probeLive.disabled = true; probeLive.textContent = '测活中';
+        try {
+          const res = await api('/api/admin/live/probe', { method: 'POST', body: JSON.stringify({ ids: [probeLive.dataset.probeLive] }) });
+          state = res.state; renderAll();
+          toast(`${res.results[0].name}: ${res.results[0].message}`);
+        } finally { probeLive.disabled = false; }
+        return;
+      }
+
+      const editLive = e.target.closest('[data-edit-live]');
+      if (editLive) {
+        const l = state.liveSources.find(x => x.id === editLive.dataset.editLive);
+        if (l) openLiveModal(l);
+        return;
+      }
+
+      const delLive = e.target.closest('[data-del-live]');
+      if (delLive) {
+        const l = state.liveSources.find(x => x.id === delLive.dataset.delLive);
+        if (l && confirm(`确定删除直播源「${l.name}」吗？`)) {
+          const res = await api(`/api/admin/live/${encodeURIComponent(l.id)}`, { method: 'DELETE' });
+          state = res.state; renderAll(); toast('已删除直播源');
+        }
+        return;
+      }
+
+      const rb = e.target.closest('[data-rollback]');
+      if (rb) {
+        const ver = rb.dataset.rollback;
+        if (confirm(`确定将订阅配置回滚到 v${ver} 吗？`)) {
+          const res = await api(`/api/admin/rollback/${ver}`, { method: 'POST', body: '{}' });
+          state = res.state; renderAll(); toast(`已回滚至 v${ver}`);
+        }
+      }
+    });
+
+    document.addEventListener('change', async e => {
+      const tv = e.target.closest('[data-toggle-vod]');
+      if (tv) {
+        const id = tv.dataset.toggleVod;
+        const res = await api(`/api/admin/vod/${encodeURIComponent(id)}`, {
+          method: 'PUT', body: JSON.stringify({ enabled: tv.checked })
+        });
+        state = res.state; renderAll(); toast(tv.checked ? '已启用该点播源' : '已停用该点播源');
+        return;
+      }
+      const tl = e.target.closest('[data-toggle-live]');
+      if (tl) {
+        const id = tl.dataset.toggleLive;
+        const res = await api(`/api/admin/live/${encodeURIComponent(id)}`, {
+          method: 'PUT', body: JSON.stringify({ enabled: tl.checked })
+        });
+        state = res.state; renderAll(); toast(tl.checked ? '已启用该直播源' : '已停用该直播源');
+      }
+    });
+
+    (async () => {
+      try {
+        const me = await fetch('/api/admin/me').then(r => r.json());
+        if (me.authenticated) {
+          showApp();
+          await loadState();
+        } else {
+          showLogin();
+        }
+      } catch {
+        showLogin();
+      }
+    })();
+  </script>
+</body>
+</html>
